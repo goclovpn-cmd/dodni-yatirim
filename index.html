@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#070a0e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="DODNI Yatırım">
+  <link rel="manifest" href="manifest.json">
+  <title>DODNI // Yatırım</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #070a0e; --card: #0d141c; --card2: #121d29; --border: #1f364d;
+      --accent: #00d2ff; --amber: #ffb700; --text: #eef5fc; --muted: #8eaac2;
+      --green: #2ecc71; --red: #ff5c5c; --btn-bg: #142536;
+    }
+    body.light {
+      --bg: #eef2f6; --card: #ffffff; --card2: #f8fafc; --border: #cbd5e1;
+      --accent: #0284c7; --amber: #d97706; --text: #0f172a; --muted: #64748b;
+      --green: #15803d; --red: #dc2626; --btn-bg: #e2e8f0;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0; padding: 0 0 calc(78px + env(safe-area-inset-bottom)) 0;
+      background: var(--bg); color: var(--text);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; font-size: 14px;
+    }
+    .topbar {
+      position: sticky; top: 0; z-index: 20; background: var(--card);
+      border-bottom: 2px solid var(--amber);
+      padding: calc(10px + env(safe-area-inset-top)) 12px 10px 12px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .brand { font-weight: 800; letter-spacing: 0.4px; color: var(--amber); font-size: 14px; }
+    .top-actions { display: flex; gap: 6px; align-items: center; }
+    .btn {
+      background: var(--btn-bg); border: 1px solid var(--border); color: var(--text);
+      border-radius: 8px; padding: 7px 11px; font-weight: 600; font-size: 12px; cursor: pointer;
+    }
+    .btn-primary { background: #00668a; border-color: var(--accent); color: #fff; }
+    .btn-danger { background: rgba(255, 92, 92, 0.16); border-color: var(--red); color: var(--red); }
+    .container { max-width: 920px; margin: 0 auto; padding: 12px; }
+    .grid-cards {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px;
+    }
+    @media (min-width: 720px) { .grid-cards { grid-template-columns: repeat(5, 1fr); } }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px;
+    }
+    .card-title { font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 4px; }
+    .card-val { font-size: 15px; font-weight: 800; }
+    .pos { color: var(--green); } .neg { color: var(--red); } .amb { color: var(--amber); } .acc { color: var(--accent); }
+    .panel {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px; margin-bottom: 12px;
+    }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .row > * { flex: 1 1 130px; }
+    label.field-lbl { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+    select, input[type="number"], input[type="text"], input[type="email"], input[type="password"] {
+      width: 100%; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; font-size: 13px;
+    }
+    .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table { width: 100%; border-collapse: collapse; min-width: 560px; font-size: 12.5px; }
+    th, td { padding: 9px 7px; border-bottom: 1px solid var(--border); text-align: right; }
+    th { background: var(--card2); color: var(--accent); font-size: 11px; text-align: center; }
+    td:first-child, td:nth-child(2) { text-align: left; }
+    tr.clickable { cursor: pointer; }
+    tr.clickable:hover { background: var(--card2); }
+    .badge {
+      display: inline-block; padding: 2px 6px; border-radius: 5px; font-size: 10px; font-weight: 700;
+      background: var(--card2); border: 1px solid var(--border);
+    }
+    .nav {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
+      background: var(--card); border-top: 1px solid var(--border);
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .nav button {
+      background: transparent; border: none; color: var(--muted);
+      padding: 11px 4px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+    }
+    .nav button.active { color: var(--amber); border-top: 2px solid var(--amber); }
+    .section { display: none; }
+    .section.active { display: block; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .modal-bg {
+      display: none; position: fixed; inset: 0; z-index: 50;
+      background: rgba(0, 0, 0, 0.72); align-items: center; justify-content: center; padding: 14px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 440px; background: var(--card);
+      border: 1px solid var(--accent); border-radius: 12px; padding: 16px;
+    }
+    .modal h3 { margin: 0 0 10px 0; color: var(--amber); font-size: 15px; }
+    .chk-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; }
+    .chk-row input { width: 17px; height: 17px; }
+    .toast {
+      position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%);
+      background: #132536; color: #fff; border: 1px solid var(--accent);
+      padding: 9px 16px; border-radius: 20px; font-size: 12px; font-weight: 600;
+      display: none; z-index: 60; white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">DODNI // YATIRIM</div>
+    <div class="top-actions">
+      <button class="btn" onclick="temaDegistir()" title="Tema">Tema</button>
+      <button class="btn btn-primary" id="btnYenile" onclick="kurlariGuncelle()">Güncelle</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="grid-cards">
+      <div class="card"><div class="card-title">Banka Bozdurma</div><div class="card-val" id="cBanka">0,00 TL</div></div>
+      <div class="card"><div class="card-title">Serbest Piyasa</div><div class="card-val" id="cSpot">0,00 TL</div></div>
+      <div class="card"><div class="card-title">Toplam Maliyet</div><div class="card-val" id="cMaliyet">0,00 TL</div></div>
+      <div class="card"><div class="card-title">Net Kâr / Zarar</div><div class="card-val" id="cKz">0,00 TL</div></div>
+      <div class="card"><div class="card-title">Makas Farkı</div><div class="card-val amb" id="cMakas">0,00 TL</div></div>
+    </div>
+
+    <div id="sec-kurlar" class="section active">
+      <div class="panel">
+        <div class="row" style="margin-bottom:8px;">
+          <div>
+            <label class="field-lbl">İzlenen Banka</label>
+            <select id="selAktifBanka" onchange="ekraniGuncelle()"></select>
+          </div>
+          <div style="flex:0 0 auto; align-self:flex-end;">
+            <button class="btn" onclick="makasModalAc()">Banka Makası</button>
+          </div>
+        </div>
+        <div class="muted" id="lblGuncelleme">Son Güncelleme: - • Satıra dokunarak sabit kur veya hedef alarm kurun.</div>
+      </div>
+
+      <div class="panel table-wrap" style="padding:0;">
+        <table>
+          <thead>
+            <tr>
+              <th>Kod</th><th>Varlık</th><th>Spot</th>
+              <th>Banka Alış</th><th>Banka Satış</th><th>Makas %</th><th>Durum</th>
+            </tr>
+          </thead>
+          <tbody id="tbKurlar"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="sec-portfoy" class="section">
+      <div class="panel">
+        <div class="row">
+          <div>
+            <label class="field-lbl">İşlem</label>
+            <select id="selTip" onchange="varsayilanKurDoldur()">
+              <option value="ALIŞ">ALIŞ</option>
+              <option value="SATIŞ">SATIŞ</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-lbl">Banka</label>
+            <select id="selIslemBanka" onchange="varsayilanKurDoldur()"></select>
+          </div>
+          <div>
+            <label class="field-lbl">Varlık</label>
+            <select id="selVarlik" onchange="varsayilanKurDoldur()"></select>
+          </div>
+          <div>
+            <label class="field-lbl">Miktar</label>
+            <input type="number" id="inpMiktar" step="any" value="100">
+          </div>
+          <div>
+            <label class="field-lbl">Banka Kuru (TL)</label>
+            <input type="number" id="inpKur" step="any" placeholder="0.0000">
+          </div>
+        </div>
+        <div class="row" style="margin-top:10px; align-items:center;">
+          <label class="chk-row" style="margin:0;">
+            <input type="checkbox" id="chkBsmv" checked> BSMV (%0,2) Dahil
+          </label>
+          <button class="btn btn-primary" onclick="islemKaydet()" style="flex:0 0 160px;">İşlemi Kaydet</button>
+        </div>
+      </div>
+
+      <div class="panel table-wrap" style="padding:0;">
+        <table>
+          <thead>
+            <tr>
+              <th>Banka</th><th>Varlık</th><th>Miktar</th><th>Ort. Maliyet</th>
+              <th>Banka Alış</th><th>Bozdurma (TL)</th><th>Net K/Z</th>
+            </tr>
+          </thead>
+          <tbody id="tbPortfoy"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="sec-gecmis" class="section">
+      <div class="panel table-wrap" style="padding:0;">
+        <table>
+          <thead>
+            <tr>
+              <th>Tarih</th><th>İşlem</th><th>Banka</th><th>Varlık</th>
+              <th>Miktar</th><th>Kur</th><th>BSMV</th><th>Toplam</th><th>Sil</th>
+            </tr>
+          </thead>
+          <tbody id="tbGecmis"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="sec-bulut" class="section">
+      <div class="panel">
+        <div class="card-title" style="font-size:12px; margin-bottom:8px;">Supabase Bulut Senkronizasyonu</div>
+        <div id="lblBulutDurum" class="muted" style="margin-bottom:10px;">Durum kontrol ediliyor...</div>
+        <div class="row">
+          <div><label class="field-lbl">E-posta</label><input type="email" id="sbEmail" placeholder="ornek@eposta.com"></div>
+          <div><label class="field-lbl">Şifre</label><input type="password" id="sbPass" placeholder="Şifreniz"></div>
+          <div><label class="field-lbl">Davet Kodu (Yeni Kayıt)</label><input type="text" id="sbInvite" placeholder="İsteğe bağlı"></div>
+        </div>
+        <div class="row" style="margin-top:10px;">
+          <button class="btn btn-primary" id="btnSbGiris" onclick="sbGiris()">Giriş Yap</button>
+          <button class="btn" id="btnSbKayit" onclick="sbKayit()">Kayıt Ol</button>
+          <button class="btn btn-danger" id="btnSbCikis" onclick="sbCikis()">Çıkış</button>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <button class="btn" id="btnSbPush" onclick="sbPush(false)">Buluta Gönder</button>
+          <button class="btn" id="btnSbPull" onclick="sbPull()">Buluttan Çek</button>
+        </div>
+        <label class="chk-row" style="margin-top:10px;">
+          <input type="checkbox" id="chkOtoSync" onchange="otoSyncDegisti()"> İşlem kaydında otomatik buluta gönder
+        </label>
+        <div class="muted" id="lblSonSync">Son Bulut Eşitleme: -</div>
+      </div>
+
+      <div class="panel">
+        <div class="card-title" style="font-size:12px; margin-bottom:8px;">Yerel JSON Yedekleme</div>
+        <div class="row">
+          <button class="btn btn-primary" onclick="jsonYedekIndir()">JSON Yedek İndir</button>
+          <button class="btn" onclick="document.getElementById('inpJsonYukle').click()">JSON Yedekten Yükle</button>
+          <input type="file" id="inpJsonYukle" accept=".json" style="display:none" onchange="jsonYedekYukle(event)">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="nav">
+    <button class="active" onclick="sekmeAc('kurlar', this)">Canlı Kurlar</button>
+    <button onclick="sekmeAc('portfoy', this)">Varlıklarım</button>
+    <button onclick="sekmeAc('gecmis', this)">Geçmiş</button>
+    <button onclick="sekmeAc('bulut', this)">Yedek/Bulut</button>
+  </div>
+
+  <div class="modal-bg" id="modalKur">
+    <div class="modal">
+      <h3 id="mKurBaslik">Kur ve Alarm</h3>
+      <label class="chk-row">
+        <input type="checkbox" id="mChkManuel"> Bu banka için gerçek alış/satış kurunu sabitle
+      </label>
+      <div class="row" style="margin-bottom:8px;">
+        <div><label class="field-lbl">Banka Alış (Bozdurma)</label><input type="number" id="mAlis" step="any"></div>
+        <div><label class="field-lbl">Banka Satış (Alma)</label><input type="number" id="mSatis" step="any"></div>
+      </div>
+      <div class="row" style="margin-bottom:12px;">
+        <div><label class="field-lbl">Alt Hedef Alarm (&lt;=)</label><input type="number" id="mAlt" step="any" value="0"></div>
+        <div><label class="field-lbl">Üst Hedef Alarm (&gt;=)</label><input type="number" id="mUst" step="any" value="0"></div>
+      </div>
+      <div class="row">
+        <button class="btn btn-danger" onclick="kurModalSifirla()">Sıfırla</button>
+        <button class="btn" onclick="modalKapat('modalKur')">Vazgeç</button>
+        <button class="btn btn-primary" onclick="kurModalKaydet()">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="modalMakas">
+    <div class="modal">
+      <h3>Banka Makas Ayarı</h3>
+      <div style="margin-bottom:8px;">
+        <label class="field-lbl">Banka</label>
+        <select id="mBankaSec" onchange="makasModalDoldur()"></select>
+      </div>
+      <div class="row" style="margin-bottom:10px;">
+        <div><label class="field-lbl">Alış Makası % (Spot Altı)</label><input type="number" id="mAlisMakas" step="0.05"></div>
+        <div><label class="field-lbl">Satış Makası % (Spot Üstü)</label><input type="number" id="mSatisMakas" step="0.05"></div>
+      </div>
+      <div class="row" style="margin-bottom:12px;">
+        <input type="text" id="mYeniBanka" placeholder="Yeni banka ekle...">
+        <button class="btn" style="flex:0 0 95px;" onclick="yeniBankaEkle()">+ Ekle</button>
+      </div>
+      <div class="row">
+        <button class="btn" onclick="modalKapat('modalMakas')">Kapat</button>
+        <button class="btn btn-primary" onclick="makasModalKaydet()">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+const SUPABASE_URL = "https://ezjxkyebokmapdlctsyc.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_YzRMnKypeh5_NwJHWztyvQ_t-BCs6fe";
+const SUPABASE_TABLE = "yatirim_portfoyleri";
+
+const sbHazir = !!(window.supabase && SUPABASE_URL && !SUPABASE_URL.includes("BURAYA_") && !SUPABASE_ANON_KEY.includes("BURAYA_"));
+const sb = sbHazir ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+const STORAGE_KEY = "dodni_yatirim_v1";
+
+const VARLIKLAR = {
+  USD: { ad: "Amerikan Doları", tur: "Döviz", ondalik: 4 },
+  EUR: { ad: "Euro", tur: "Döviz", ondalik: 4 },
+  GBP: { ad: "İngiliz Sterlini", tur: "Döviz", ondalik: 4 },
+  CHF: { ad: "İsviçre Frangı", tur: "Döviz", ondalik: 4 },
+  CAD: { ad: "Kanada Doları", tur: "Döviz", ondalik: 4 },
+  AUD: { ad: "Avustralya Doları", tur: "Döviz", ondalik: 4 },
+  JPY: { ad: "Japon Yeni (100)", tur: "Döviz", ondalik: 4 },
+  SAR: { ad: "Suudi Riyali", tur: "Döviz", ondalik: 4 },
+  XAU: { ad: "Gram Altın (Has)", tur: "Maden", ondalik: 2 },
+  XAG: { ad: "Gram Gümüş", tur: "Maden", ondalik: 2 },
+  XPT: { ad: "Gram Platin", tur: "Maden", ondalik: 2 },
+  XPD: { ad: "Gram Paladyum", tur: "Maden", ondalik: 2 }
+};
+
+const VARSAYILAN_BANKALAR = {
+  "Akbank": { alis_makas: 0.70, satis_makas: 0.70 },
+  "Albaraka Türk": { alis_makas: 0.55, satis_makas: 0.55 },
+  "DenizBank": { alis_makas: 0.75, satis_makas: 0.75 },
+  "Dünya Katılım": { alis_makas: 0.45, satis_makas: 0.45 },
+  "Enpara": { alis_makas: 0.45, satis_makas: 0.45 },
+  "Fibabanka": { alis_makas: 0.55, satis_makas: 0.55 },
+  "Garanti BBVA": { alis_makas: 0.75, satis_makas: 0.75 },
+  "Halkbank": { alis_makas: 0.65, satis_makas: 0.65 },
+  "ING Türkiye": { alis_makas: 0.65, satis_makas: 0.65 },
+  "İş Bankası": { alis_makas: 0.70, satis_makas: 0.70 },
+  "Kuveyt Türk": { alis_makas: 0.50, satis_makas: 0.50 },
+  "QNB Bank": { alis_makas: 0.70, satis_makas: 0.70 },
+  "Şekerbank": { alis_makas: 0.70, satis_makas: 0.70 },
+  "TEB": { alis_makas: 0.70, satis_makas: 0.70 },
+  "Türkiye Finans": { alis_makas: 0.55, satis_makas: 0.55 },
+  "Vakıf Katılım": { alis_makas: 0.55, satis_makas: 0.55 },
+  "VakıfBank": { alis_makas: 0.60, satis_makas: 0.60 },
+  "Yapı Kredi": { alis_makas: 0.75, satis_makas: 0.75 },
+  "Ziraat Bankası": { alis_makas: 0.65, satis_makas: 0.65 },
+  "Ziraat Katılım": { alis_makas: 0.55, satis_makas: 0.55 }
+};
+
+let veri = veriYukle();
+let aktifUser = null;
+let duzenlenenKod = null;
+
+function bankalariSirala(obj) {
+  return Object.keys(obj).sort((a, b) => a.localeCompare(b, "tr"));
+}
+
+function trFmt(val, dec = 2) {
+  const n = Number(val) || 0;
+  return n.toLocaleString("tr-TR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+}
+
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.style.display = "block";
+  clearTimeout(window._tTimer);
+  window._tTimer = setTimeout(() => t.style.display = "none", 2800);
+}
+
+function varsayilanVeri() {
+  return {
+    bankalar: JSON.parse(JSON.stringify(VARSAYILAN_BANKALAR)),
+    spot_kurlar: {},
+    manuel_banka_kurlari: {},
+    alarmlar: {},
+    islemler: [],
+    son_guncelleme: "-",
+    son_bulut_esitleme: "-",
+    otomatik_esitle: false
+  };
+}
+
+function bankalariBirlestir(obj) {
+  const baz = varsayilanVeri();
+  const birlesik = { ...baz, ...obj };
+  const bMap = { ...VARSAYILAN_BANKALAR, ...(obj.bankalar || {}) };
+  const sirali = {};
+  bankalariSirala(bMap).forEach(k => sirali[k] = bMap[k]);
+  birlesik.bankalar = sirali;
+  birlesik.manuel_banka_kurlari = birlesik.manuel_banka_kurlari || {};
+  birlesik.alarmlar = birlesik.alarmlar || {};
+  birlesik.islemler = birlesik.islemler || [];
+  return birlesik;
+}
+
+function veriYukle() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return bankalariBirlestir(JSON.parse(raw));
+  } catch {}
+  return varsayilanVeri();
+}
+
+function veriKaydet(bulutaIt = false) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(veri));
+  if (bulutaIt && veri.otomatik_esitle && aktifUser) sbPush(true);
+}
+
+function bankaKuruHesapla(banka, kod) {
+  const spot = Number(veri.spot_kurlar[kod] || 0);
+  const manuel = veri.manuel_banka_kurlari[`${banka}|${kod}`];
+  if (manuel) return { spot, alis: Number(manuel.alis), satis: Number(manuel.satis), manuel: true };
+  if (spot <= 0) return { spot: 0, alis: 0, satis: 0, manuel: false };
+  const ayar = veri.bankalar[banka] || { alis_makas: 0.6, satis_makas: 0.6 };
+  return {
+    spot,
+    alis: spot * (1 - Number(ayar.alis_makas) / 100),
+    satis: spot * (1 + Number(ayar.satis_makas) / 100),
+    manuel: false
+  };
+}
+
+function selectleriDoldur() {
+  const sirali = bankalariSirala(veri.bankalar);
+  ["selAktifBanka", "selIslemBanka"].forEach(id => {
+    const el = document.getElementById(id);
+    const onceki = el.value;
+    el.innerHTML = sirali.map(b => `<option value="${b}">${b}</option>`).join("");
+    if (onceki && veri.bankalar[onceki]) el.value = onceki;
+  });
+  const sv = document.getElementById("selVarlik");
+  if (!sv.options.length) {
+    sv.innerHTML = Object.entries(VARLIKLAR).map(([k, v]) => `<option value="${k}">${k} - ${v.ad}</option>`).join("");
+  }
+  document.getElementById("chkOtoSync").checked = !!veri.otomatik_esitle;
+}
+
+function varsayilanKurDoldur() {
+  const banka = document.getElementById("selIslemBanka").value;
+  const kod = document.getElementById("selVarlik").value;
+  const tip = document.getElementById("selTip").value;
+  const k = bankaKuruHesapla(banka, kod);
+  const hedef = tip === "ALIŞ" ? k.satis : k.alis;
+  if (hedef > 0) document.getElementById("inpKur").value = hedef.toFixed(VARLIKLAR[kod].ondalik);
+}
+
+function pozisyonlariHesapla() {
+  const poz = {};
+  for (const isl of veri.islemler) {
+    const key = `${isl.banka}|${isl.kod}`;
+    if (!poz[key]) poz[key] = { banka: isl.banka, kod: isl.kod, miktar: 0, maliyet: 0 };
+    const p = poz[key];
+    if (isl.tip === "ALIŞ") {
+      p.miktar += Number(isl.miktar);
+      p.maliyet += Number(isl.toplam);
+    } else if (isl.tip === "SATIŞ" && p.miktar > 0) {
+      const ort = p.maliyet / p.miktar;
+      const dus = Math.min(Number(isl.miktar), p.miktar);
+      p.miktar -= dus;
+      p.maliyet -= dus * ort;
+      if (p.miktar <= 1e-8) { p.miktar = 0; p.maliyet = 0; }
+    }
+  }
+  return Object.values(poz).filter(p => p.miktar > 1e-6)
+    .sort((a, b) => a.banka.localeCompare(b.banka, "tr") || a.kod.localeCompare(b.kod));
+}
+
+function ekraniGuncelle() {
+  const aktifBanka = document.getElementById("selAktifBanka").value;
+  document.getElementById("lblGuncelleme").textContent =
+    `Son Güncelleme: ${veri.son_guncelleme || "-"} • Satıra dokunarak sabit kur veya hedef alarm kurun.`;
+
+  const tbK = document.getElementById("tbKurlar");
+  tbK.innerHTML = Object.entries(VARLIKLAR).map(([kod, bilgi]) => {
+    const k = bankaKuruHesapla(aktifBanka, kod);
+    const baz = k.spot > 0 ? k.spot : k.alis;
+    const makasY = baz > 0 ? ((k.satis - k.alis) / baz * 100) : 0;
+    const dec = bilgi.ondalik;
+    const alarm = veri.alarmlar[kod] || {};
+    const etiketler = [];
+    if (k.manuel) etiketler.push(`<span class="badge amb">Sabit</span>`);
+    if (alarm.alt > 0) etiketler.push(`<span class="badge ${k.satis > 0 && k.satis <= alarm.alt ? 'pos' : ''}">Alt:${trFmt(alarm.alt, dec)}</span>`);
+    if (alarm.ust > 0) etiketler.push(`<span class="badge ${k.alis > 0 && k.alis >= alarm.ust ? 'neg' : ''}">Üst:${trFmt(alarm.ust, dec)}</span>`);
+    return `<tr class="clickable" onclick="kurModalAc('${kod}')">
+      <td class="${bilgi.tur === 'Maden' ? 'amb' : 'acc'}" style="font-weight:700">${kod}</td>
+      <td>${bilgi.ad}</td>
+      <td>${trFmt(k.spot, dec)}</td>
+      <td class="${k.manuel ? 'amb' : ''}">${trFmt(k.alis, dec)}</td>
+      <td class="${k.manuel ? 'amb' : ''}">${trFmt(k.satis, dec)}</td>
+      <td>%${trFmt(makasY, 2)}</td>
+      <td style="text-align:center">${etiketler.join(" ") || "-"}</td>
+    </tr>`;
+  }).join("");
+
+  const pozlar = pozisyonlariHesapla();
+  let tBanka = 0, tSpot = 0, tMal = 0;
+  document.getElementById("tbPortfoy").innerHTML = pozlar.length ? pozlar.map(p => {
+    const k = bankaKuruHesapla(p.banka, p.kod);
+    const ort = p.maliyet / p.miktar;
+    const boz = p.miktar * k.alis;
+    const spt = p.miktar * k.spot;
+    const kz = boz - p.maliyet;
+    const kzY = p.maliyet > 0 ? (kz / p.maliyet * 100) : 0;
+    const dec = VARLIKLAR[p.kod]?.ondalik || 4;
+    tBanka += boz; tSpot += spt; tMal += p.maliyet;
+    return `<tr>
+      <td>${p.banka}</td>
+      <td class="${VARLIKLAR[p.kod]?.tur === 'Maden' ? 'amb' : 'acc'}" style="font-weight:700">${p.kod}</td>
+      <td>${trFmt(p.miktar, 4)}</td>
+      <td>${trFmt(ort, dec)}</td>
+      <td>${trFmt(k.alis, dec)}</td>
+      <td>${trFmt(boz, 2)}</td>
+      <td class="${kz >= 0 ? 'pos' : 'neg'}" style="font-weight:700">${trFmt(kz, 2)} (%${trFmt(kzY, 2)})</td>
+    </tr>`;
+  }).join("") : `<tr><td colspan="7" style="text-align:center; padding:18px;" class="muted">Henüz açık pozisyon yok.</td></tr>`;
+
+  const netKz = tBanka - tMal;
+  const netKzY = tMal > 0 ? (netKz / tMal * 100) : 0;
+  const makasFark = Math.max(0, tSpot - tBanka);
+
+  document.getElementById("cBanka").textContent = `${trFmt(tBanka)} TL`;
+  document.getElementById("cSpot").textContent = `${trFmt(tSpot)} TL`;
+  document.getElementById("cMaliyet").textContent = `${trFmt(tMal)} TL`;
+  const kzEl = document.getElementById("cKz");
+  kzEl.textContent = `${trFmt(netKz)} TL (%${trFmt(netKzY)})`;
+  kzEl.className = `card-val ${netKz >= 0 ? "pos" : "neg"}`;
+  document.getElementById("cMakas").textContent = `-${trFmt(makasFark)} TL`;
+
+  document.getElementById("tbGecmis").innerHTML = veri.islemler.length ? [...veri.islemler].reverse().map((isl, revIdx) => {
+    const gercekIdx = veri.islemler.length - 1 - revIdx;
+    const dec = VARLIKLAR[isl.kod]?.ondalik || 4;
+    return `<tr>
+      <td>${isl.tarih}</td>
+      <td class="${isl.tip === 'ALIŞ' ? 'pos' : 'neg'}" style="font-weight:700">${isl.tip}</td>
+      <td>${isl.banka}</td>
+      <td>${isl.kod}</td>
+      <td>${trFmt(isl.miktar, 4)}</td>
+      <td>${trFmt(isl.kur, dec)}</td>
+      <td>${trFmt(isl.bsmv, 2)}</td>
+      <td>${trFmt(isl.toplam, 2)}</td>
+      <td style="text-align:center"><button class="btn btn-danger" style="padding:3px 7px;" onclick="islemSil(${gercekIdx})">X</button></td>
+    </tr>`;
+  }).join("") : `<tr><td colspan="9" style="text-align:center; padding:18px;" class="muted">İşlem geçmişi boş.</td></tr>`;
+
+  document.getElementById("lblSonSync").textContent = `Son Bulut Eşitleme: ${veri.son_bulut_esitleme || "-"}`;
+}
+
+async function kurlariGuncelle() {
+  const btn = document.getElementById("btnYenile");
+  btn.disabled = true;
+  btn.textContent = "...";
+  try {
+    const r = await fetch("/api/kur");
+    if (!r.ok) throw new Error("API erişilemedi (Vercel üzerinde çalışır).");
+    const j = await r.json();
+    if (!j.ok || !j.kurlar) throw new Error(j.error || "Kur verisi alınamadı.");
+    Object.entries(j.kurlar).forEach(([k, v]) => { if (v) veri.spot_kurlar[k] = Number(v); });
+    const simdi = new Date();
+    veri.son_guncelleme = simdi.toLocaleDateString("tr-TR") + " " + simdi.toLocaleTimeString("tr-TR");
+    veriKaydet(false);
+    ekraniGuncelle();
+    varsayilanKurDoldur();
+    toast("Kurlar güncellendi");
+  } catch (e) {
+    toast("Kur hatası: " + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Güncelle";
+  }
+}
+
+function islemKaydet() {
+  const tip = document.getElementById("selTip").value;
+  const banka = document.getElementById("selIslemBanka").value;
+  const kod = document.getElementById("selVarlik").value;
+  const miktar = Number(document.getElementById("inpMiktar").value);
+  const kur = Number(document.getElementById("inpKur").value);
+  const bsmvAktif = document.getElementById("chkBsmv").checked;
+
+  if (!(miktar > 0 && kur > 0)) return toast("Miktar ve kur 0'dan büyük olmalı");
+  const ham = miktar * kur;
+  const bsmv = (tip === "ALIŞ" && bsmvAktif) ? ham * 0.002 : 0;
+  const toplam = tip === "ALIŞ" ? ham + bsmv : ham;
+
+  const d = new Date();
+  const pad = n => String(n).padStart(2, "0");
+  const tarih = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+  veri.islemler.push({
+    id: Math.random().toString(36).slice(2, 10),
+    tarih, tip, banka, kod,
+    miktar: Number(miktar.toFixed(6)),
+    kur: Number(kur.toFixed(6)),
+    bsmv: Number(bsmv.toFixed(2)),
+    toplam: Number(toplam.toFixed(2))
+  });
+  veriKaydet(true);
+  ekraniGuncelle();
+  toast(`${banka} ${kod} ${tip} kaydedildi`);
+}
+
+function islemSil(idx) {
+  if (!confirm("Bu işlem kaydını silmek istiyor musunuz?")) return;
+  veri.islemler.splice(idx, 1);
+  veriKaydet(true);
+  ekraniGuncelle();
+}
+
+function kurModalAc(kod) {
+  duzenlenenKod = kod;
+  const banka = document.getElementById("selAktifBanka").value;
+  const k = bankaKuruHesapla(banka, kod);
+  const alarm = veri.alarmlar[kod] || {};
+  const dec = VARLIKLAR[kod].ondalik;
+  document.getElementById("mKurBaslik").textContent = `${banka} — ${kod} (${VARLIKLAR[kod].ad})`;
+  document.getElementById("mChkManuel").checked = k.manuel;
+  document.getElementById("mAlis").value = k.alis ? k.alis.toFixed(dec) : "";
+  document.getElementById("mSatis").value = k.satis ? k.satis.toFixed(dec) : "";
+  document.getElementById("mAlt").value = alarm.alt || 0;
+  document.getElementById("mUst").value = alarm.ust || 0;
+  document.getElementById("modalKur").classList.add("open");
+}
+
+function kurModalKaydet() {
+  const banka = document.getElementById("selAktifBanka").value;
+  const key = `${banka}|${duzenlenenKod}`;
+  if (document.getElementById("mChkManuel").checked) {
+    const alis = Number(document.getElementById("mAlis").value);
+    const satis = Number(document.getElementById("mSatis").value);
+    if (alis > 0 && satis > 0) veri.manuel_banka_kurlari[key] = { alis, satis };
+  } else {
+    delete veri.manuel_banka_kurlari[key];
+  }
+  const alt = Number(document.getElementById("mAlt").value) || 0;
+  const ust = Number(document.getElementById("mUst").value) || 0;
+  if (alt > 0 || ust > 0) veri.alarmlar[duzenlenenKod] = { alt, ust };
+  else delete veri.alarmlar[duzenlenenKod];
+
+  veriKaydet(true);
+  ekraniGuncelle();
+  varsayilanKurDoldur();
+  modalKapat("modalKur");
+  toast("Kur ve alarm güncellendi");
+}
+
+function kurModalSifirla() {
+  const banka = document.getElementById("selAktifBanka").value;
+  delete veri.manuel_banka_kurlari[`${banka}|${duzenlenenKod}`];
+  delete veri.alarmlar[duzenlenenKod];
+  veriKaydet(true);
+  ekraniGuncelle();
+  modalKapat("modalKur");
+  toast("Otomatik kura dönüldü");
+}
+
+function makasModalAc() {
+  const sel = document.getElementById("mBankaSec");
+  sel.innerHTML = bankalariSirala(veri.bankalar).map(b => `<option value="${b}">${b}</option>`).join("");
+  sel.value = document.getElementById("selAktifBanka").value;
+  makasModalDoldur();
+  document.getElementById("modalMakas").classList.add("open");
+}
+
+function makasModalDoldur() {
+  const b = document.getElementById("mBankaSec").value;
+  const a = veri.bankalar[b] || { alis_makas: 0.6, satis_makas: 0.6 };
+  document.getElementById("mAlisMakas").value = a.alis_makas;
+  document.getElementById("mSatisMakas").value = a.satis_makas;
+}
+
+function yeniBankaEkle() {
+  const ad = document.getElementById("mYeniBanka").value.trim();
+  if (!ad) return;
+  if (!veri.bankalar[ad]) veri.bankalar[ad] = { alis_makas: 0.6, satis_makas: 0.6 };
+  document.getElementById("mYeniBanka").value = "";
+  veri = bankalariBirlestir(veri);
+  selectleriDoldur();
+  makasModalAc();
+  document.getElementById("mBankaSec").value = ad;
+  makasModalDoldur();
+}
+
+function makasModalKaydet() {
+  const b = document.getElementById("mBankaSec").value;
+  veri.bankalar[b] = {
+    alis_makas: Number(document.getElementById("mAlisMakas").value) || 0,
+    satis_makas: Number(document.getElementById("mSatisMakas").value) || 0
+  };
+  veriKaydet(true);
+  ekraniGuncelle();
+  modalKapat("modalMakas");
+  toast(`${b} makasları kaydedildi`);
+}
+
+function modalKapat(id) { document.getElementById(id).classList.remove("open"); }
+
+function sekmeAc(ad, btn) {
+  document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
+  document.getElementById("sec-" + ad).classList.add("active");
+  document.querySelectorAll(".nav button").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+}
+
+function temaDegistir() {
+  document.body.classList.toggle("light");
+  localStorage.setItem("dodni_yatirim_tema", document.body.classList.contains("light") ? "light" : "dark");
+}
+
+function jsonYedekIndir() {
+  const blob = new Blob([JSON.stringify(veri, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `dodni_yatirim_yedek_${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+}
+
+function jsonYedekYukle(ev) {
+  const f = ev.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const obj = JSON.parse(r.result);
+      if (!obj.islemler) throw new Error("Geçersiz yedek dosyası.");
+      veri = bankalariBirlestir(obj);
+      veriKaydet(true);
+      selectleriDoldur();
+      ekraniGuncelle();
+      toast("Yedek geri yüklendi");
+    } catch (e) { toast("Hata: " + e.message); }
+  };
+  r.readAsText(f);
+  ev.target.value = "";
+}
+
+async function bulutDurumKontrol() {
+  const lbl = document.getElementById("lblBulutDurum");
+  if (!sb) {
+    lbl.textContent = "Supabase anahtarları henüz girilmedi (çevrimdışı mod).";
+    ["btnSbGiris","btnSbKayit","btnSbCikis","btnSbPush","btnSbPull"].forEach(id => document.getElementById(id).disabled = true);
+    return;
+  }
+  const { data } = await sb.auth.getSession();
+  aktifUser = data?.session?.user || null;
+  lbl.textContent = aktifUser ? `Bağlı Hesap: ${aktifUser.email}` : "Giriş yapılmadı (çevrimdışı mod).";
+  lbl.className = aktifUser ? "pos" : "muted";
+  document.getElementById("btnSbGiris").disabled = !!aktifUser;
+  document.getElementById("btnSbKayit").disabled = !!aktifUser;
+  document.getElementById("btnSbCikis").disabled = !aktifUser;
+  document.getElementById("btnSbPush").disabled = !aktifUser;
+  document.getElementById("btnSbPull").disabled = !aktifUser;
+}
+
+async function sbGiris() {
+  const email = document.getElementById("sbEmail").value.trim();
+  const password = document.getElementById("sbPass").value;
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) return toast("Giriş hatası: " + error.message);
+  document.getElementById("sbPass").value = "";
+  await bulutDurumKontrol();
+  toast("Giriş başarılı");
+}
+
+async function sbKayit() {
+  const email = document.getElementById("sbEmail").value.trim();
+  const password = document.getElementById("sbPass").value;
+  const invite_code = document.getElementById("sbInvite").value.trim().toUpperCase();
+  const opts = invite_code ? { data: { invite_code } } : undefined;
+  const { error } = await sb.auth.signUp({ email, password, options: opts });
+  if (error) return toast("Kayıt hatası: " + error.message);
+  await bulutDurumKontrol();
+  toast("Kayıt oluşturuldu");
+}
+
+async function sbCikis() {
+  await sb.auth.signOut();
+  await bulutDurumKontrol();
+  toast("Çıkış yapıldı");
+}
+
+async function sbPush(sessiz = false) {
+  if (!aktifUser) return;
+  const { error } = await sb.from(SUPABASE_TABLE).upsert({
+    user_id: aktifUser.id,
+    data: veri,
+    updated_at: new Date().toISOString()
+  });
+  if (error) return !sessiz && toast("Gönderim hatası: " + error.message);
+  const s = new Date();
+  veri.son_bulut_esitleme = s.toLocaleDateString("tr-TR") + " " + s.toLocaleTimeString("tr-TR");
+  veriKaydet(false);
+  ekraniGuncelle();
+  if (!sessiz) toast("Buluta gönderildi");
+}
+
+async function sbPull() {
+  if (!aktifUser) return;
+  const { data, error } = await sb.from(SUPABASE_TABLE).select("data").eq("user_id", aktifUser.id).maybeSingle();
+  if (error) return toast("Çekme hatası: " + error.message);
+  if (!data?.data) return toast("Bulutta kayıtlı veri yok");
+  veri = bankalariBirlestir(data.data);
+  const s = new Date();
+  veri.son_bulut_esitleme = s.toLocaleDateString("tr-TR") + " " + s.toLocaleTimeString("tr-TR");
+  veriKaydet(false);
+  selectleriDoldur();
+  ekraniGuncelle();
+  toast("Buluttan eşitlendi");
+}
+
+function otoSyncDegisti() {
+  veri.otomatik_esitle = document.getElementById("chkOtoSync").checked;
+  veriKaydet(false);
+}
+
+if (localStorage.getItem("dodni_yatirim_tema") === "light") document.body.classList.add("light");
+selectleriDoldur();
+ekraniGuncelle();
+varsayilanKurDoldur();
+bulutDurumKontrol();
+if (location.protocol.startsWith("http")) kurlariGuncelle();
+</script>
+</body>
+</html>

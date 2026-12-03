@@ -1,0 +1,10 @@
+{
+  "name": "DODNI // Yatırım",
+  "short_name": "DODNI Yatırım",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#070a0e",
+  "theme_color": "#070a0e",
+  "description": "Banka Döviz ve Kıymetli Maden Portföy Takibi"
+}
