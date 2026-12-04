@@ -3,10 +3,6 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#070a0e">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="DODNI Yatırım">
   <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#070a0e">
   <meta name="mobile-web-app-capable" content="yes">
@@ -41,6 +37,10 @@
     }
     .brand { font-weight: 800; letter-spacing: 0.4px; color: var(--amber); font-size: 14px; }
     .top-actions { display: flex; gap: 6px; align-items: center; }
+    .offline-pill {
+      display: none; font-size: 10px; font-weight: 700; color: var(--amber);
+      border: 1px solid var(--amber); border-radius: 999px; padding: 3px 8px;
+    }
     .btn {
       background: var(--btn-bg); border: 1px solid var(--border); color: var(--text);
       border-radius: 8px; padding: 7px 11px; font-weight: 600; font-size: 12px; cursor: pointer;
@@ -66,30 +66,50 @@
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .row > * { flex: 1 1 130px; }
     label.field-lbl { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
-    select, input[type="number"], input[type="text"], input[type="email"], input[type="password"] {
+    select, textarea, input[type="number"], input[type="text"], input[type="email"], input[type="password"] {
       width: 100%; background: var(--bg); color: var(--text);
       border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; font-size: 13px;
+      font-family: inherit;
     }
+    textarea { min-height: 110px; resize: vertical; line-height: 1.45; }
     .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    table { width: 100%; border-collapse: collapse; min-width: 560px; font-size: 12.5px; }
+    table { width: 100%; border-collapse: collapse; min-width: 580px; font-size: 12.5px; }
     th, td { padding: 9px 7px; border-bottom: 1px solid var(--border); text-align: right; }
     th { background: var(--card2); color: var(--accent); font-size: 11px; text-align: center; }
     td:first-child, td:nth-child(2) { text-align: left; }
     tr.clickable { cursor: pointer; }
     tr.clickable:hover { background: var(--card2); }
+    .note-cell {
+      text-align: left !important; max-width: 190px; white-space: normal;
+      word-break: break-word; cursor: pointer;
+    }
+    .note-cell:hover { color: var(--accent); text-decoration: underline; }
     .badge {
       display: inline-block; padding: 2px 6px; border-radius: 5px; font-size: 10px; font-weight: 700;
       background: var(--card2); border: 1px solid var(--border);
     }
+    .note-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px; margin-bottom: 10px;
+    }
+    .note-card.pinned { border-color: var(--amber); }
+    .note-head {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px;
+    }
+    .note-title { font-weight: 700; font-size: 14px; color: var(--text); }
+    .note-card.pinned .note-title { color: var(--amber); }
+    .note-meta { font-size: 11px; color: var(--muted); margin-bottom: 8px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .note-body { font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; color: var(--text); }
+    .note-actions { display: flex; gap: 6px; flex-shrink: 0; }
     .nav {
       position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
       background: var(--card); border-top: 1px solid var(--border);
-      display: grid; grid-template-columns: repeat(4, 1fr);
+      display: grid; grid-template-columns: repeat(5, 1fr);
       padding-bottom: env(safe-area-inset-bottom);
     }
     .nav button {
       background: transparent; border: none; color: var(--muted);
-      padding: 11px 4px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+      padding: 11px 2px; font-size: 11px; font-weight: 700; cursor: pointer;
     }
     .nav button.active { color: var(--amber); border-top: 2px solid var(--amber); }
     .section { display: none; }
@@ -119,6 +139,7 @@
   <div class="topbar">
     <div class="brand">DODNI // YATIRIM</div>
     <div class="top-actions">
+      <span id="offlineBadge" class="offline-pill">Çevrimdışı</span>
       <button class="btn" onclick="temaDegistir()" title="Tema">Tema</button>
       <button class="btn btn-primary" id="btnYenile" onclick="kurlariGuncelle()">Güncelle</button>
     </div>
@@ -187,6 +208,10 @@
             <input type="number" id="inpKur" step="any" placeholder="0.0000">
           </div>
         </div>
+        <div style="margin-top:8px;">
+          <label class="field-lbl">İşlem Notu (İsteğe Bağlı)</label>
+          <input type="text" id="inpIslemNot" maxlength="140" placeholder="Örn. Maaş günü kademeli alım, hedef bozdurma...">
+        </div>
         <div class="row" style="margin-top:10px; align-items:center;">
           <label class="chk-row" style="margin:0;">
             <input type="checkbox" id="chkBsmv" checked> BSMV (%0,2) Dahil
@@ -209,17 +234,63 @@
     </div>
 
     <div id="sec-gecmis" class="section">
+      <div class="panel" style="padding:8px 12px;">
+        <div class="muted">İpucu: Herhangi bir işlemin <b>Not</b> hücresine dokunarak notunu düzenleyebilirsiniz.</div>
+      </div>
       <div class="panel table-wrap" style="padding:0;">
-        <table>
+        <table style="min-width:680px;">
           <thead>
             <tr>
               <th>Tarih</th><th>İşlem</th><th>Banka</th><th>Varlık</th>
-              <th>Miktar</th><th>Kur</th><th>BSMV</th><th>Toplam</th><th>Sil</th>
+              <th>Miktar</th><th>Kur</th><th>BSMV</th><th>Toplam</th><th>Not</th><th>Sil</th>
             </tr>
           </thead>
           <tbody id="tbGecmis"></tbody>
         </table>
       </div>
+    </div>
+
+    <div id="sec-notlar" class="section">
+      <div class="panel">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <div class="card-title" style="font-size:12px; margin:0;" id="lblNotFormBaslik">Yeni Yatırım Notu</div>
+          <button class="btn" id="btnNotTemizle" onclick="yeniNotFormu()" style="padding:4px 9px;">Temizle</button>
+        </div>
+        <div class="row" style="margin-bottom:8px;">
+          <div style="flex:2 1 180px;">
+            <label class="field-lbl">Başlık</label>
+            <input type="text" id="inpNotBaslik" maxlength="120" placeholder="Örn. Aralık Altın Stratejisi">
+          </div>
+          <div style="flex:1 1 120px;">
+            <label class="field-lbl">Kategori</label>
+            <select id="selNotKategori"></select>
+          </div>
+        </div>
+        <div style="margin-bottom:8px;">
+          <label class="field-lbl">Not İçeriği</label>
+          <textarea id="inpNotIcerik" maxlength="2000" oninput="notSayacGuncelle()" placeholder="Hedef seviyeler, banka makas gözlemleri veya alım-satım planları..."></textarea>
+        </div>
+        <div class="row" style="align-items:center;">
+          <label class="chk-row" style="margin:0; flex:1 1 120px;">
+            <input type="checkbox" id="chkNotSabit"> Üste Sabitle
+          </label>
+          <div class="muted" id="lblNotSayac" style="flex:0 0 auto;">0 / 2000</div>
+          <button class="btn btn-primary" onclick="notKaydet()" style="flex:0 0 130px;">Notu Kaydet</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="row">
+          <div style="flex:2 1 180px;">
+            <input type="text" id="inpNotAra" oninput="notlariRenderEt()" placeholder="Notlarda ara...">
+          </div>
+          <div style="flex:1 1 120px;">
+            <select id="selNotFiltre" onchange="notlariRenderEt()"></select>
+          </div>
+        </div>
+      </div>
+
+      <div id="lstNotlar"></div>
     </div>
 
     <div id="sec-bulut" class="section">
@@ -241,7 +312,7 @@
           <button class="btn" id="btnSbPull" onclick="sbPull()">Buluttan Çek</button>
         </div>
         <label class="chk-row" style="margin-top:10px;">
-          <input type="checkbox" id="chkOtoSync" onchange="otoSyncDegisti()"> İşlem kaydında otomatik buluta gönder
+          <input type="checkbox" id="chkOtoSync" onchange="otoSyncDegisti()"> İşlem veya not kaydında otomatik buluta gönder
         </label>
         <div class="muted" id="lblSonSync">Son Bulut Eşitleme: -</div>
       </div>
@@ -258,10 +329,11 @@
   </div>
 
   <div class="nav">
-    <button class="active" onclick="sekmeAc('kurlar', this)">Canlı Kurlar</button>
-    <button onclick="sekmeAc('portfoy', this)">Varlıklarım</button>
+    <button class="active" onclick="sekmeAc('kurlar', this)">Kurlar</button>
+    <button onclick="sekmeAc('portfoy', this)">Varlıklar</button>
     <button onclick="sekmeAc('gecmis', this)">Geçmiş</button>
-    <button onclick="sekmeAc('bulut', this)">Yedek/Bulut</button>
+    <button onclick="sekmeAc('notlar', this)">Notlar</button>
+    <button onclick="sekmeAc('bulut', this)">Bulut</button>
   </div>
 
   <div class="modal-bg" id="modalKur">
@@ -319,6 +391,9 @@ const sbHazir = !!(window.supabase && SUPABASE_URL && !SUPABASE_URL.includes("BU
 const sb = sbHazir ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
 const STORAGE_KEY = "dodni_yatirim_v1";
+const NOT_KATEGORILERI = ["Genel", "Döviz", "Altın / Maden", "Banka", "Strateji"];
+const NOT_MAX_KARAKTER = 2000;
+const ISLEM_NOT_MAX = 140;
 
 const VARLIKLAR = {
   USD: { ad: "Amerikan Doları", tur: "Döviz", ondalik: 4 },
@@ -361,6 +436,16 @@ const VARSAYILAN_BANKALAR = {
 let veri = veriYukle();
 let aktifUser = null;
 let duzenlenenKod = null;
+let duzenlenenNotId = null;
+
+function escHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 function bankalariSirala(obj) {
   return Object.keys(obj).sort((a, b) => a.localeCompare(b, "tr"));
@@ -379,6 +464,17 @@ function toast(msg) {
   window._tTimer = setTimeout(() => t.style.display = "none", 2800);
 }
 
+function simdiStr() {
+  const d = new Date();
+  const pad = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function baglantiDurumuGuncelle() {
+  const badge = document.getElementById("offlineBadge");
+  if (badge) badge.style.display = navigator.onLine ? "none" : "inline-block";
+}
+
 function varsayilanVeri() {
   return {
     bankalar: JSON.parse(JSON.stringify(VARSAYILAN_BANKALAR)),
@@ -386,6 +482,7 @@ function varsayilanVeri() {
     manuel_banka_kurlari: {},
     alarmlar: {},
     islemler: [],
+    notlar: [],
     son_guncelleme: "-",
     son_bulut_esitleme: "-",
     otomatik_esitle: false
@@ -401,7 +498,8 @@ function bankalariBirlestir(obj) {
   birlesik.bankalar = sirali;
   birlesik.manuel_banka_kurlari = birlesik.manuel_banka_kurlari || {};
   birlesik.alarmlar = birlesik.alarmlar || {};
-  birlesik.islemler = birlesik.islemler || [];
+  birlesik.islemler = Array.isArray(birlesik.islemler) ? birlesik.islemler : [];
+  birlesik.notlar = Array.isArray(birlesik.notlar) ? birlesik.notlar : [];
   return birlesik;
 }
 
@@ -415,7 +513,7 @@ function veriYukle() {
 
 function veriKaydet(bulutaIt = false) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(veri));
-  if (bulutaIt && veri.otomatik_esitle && aktifUser) sbPush(true);
+  if (bulutaIt && veri.otomatik_esitle && aktifUser && navigator.onLine) sbPush(true);
 }
 
 function bankaKuruHesapla(banka, kod) {
@@ -437,12 +535,20 @@ function selectleriDoldur() {
   ["selAktifBanka", "selIslemBanka"].forEach(id => {
     const el = document.getElementById(id);
     const onceki = el.value;
-    el.innerHTML = sirali.map(b => `<option value="${b}">${b}</option>`).join("");
+    el.innerHTML = sirali.map(b => `<option value="${escHtml(b)}">${escHtml(b)}</option>`).join("");
     if (onceki && veri.bankalar[onceki]) el.value = onceki;
   });
   const sv = document.getElementById("selVarlik");
   if (!sv.options.length) {
     sv.innerHTML = Object.entries(VARLIKLAR).map(([k, v]) => `<option value="${k}">${k} - ${v.ad}</option>`).join("");
+  }
+  const nk = document.getElementById("selNotKategori");
+  if (!nk.options.length) {
+    nk.innerHTML = NOT_KATEGORILERI.map(k => `<option value="${escHtml(k)}">${escHtml(k)}</option>`).join("");
+  }
+  const nf = document.getElementById("selNotFiltre");
+  if (!nf.options.length) {
+    nf.innerHTML = ["Tümü", ...NOT_KATEGORILERI].map(k => `<option value="${escHtml(k)}">${escHtml(k)}</option>`).join("");
   }
   document.getElementById("chkOtoSync").checked = !!veri.otomatik_esitle;
 }
@@ -516,7 +622,7 @@ function ekraniGuncelle() {
     const dec = VARLIKLAR[p.kod]?.ondalik || 4;
     tBanka += boz; tSpot += spt; tMal += p.maliyet;
     return `<tr>
-      <td>${p.banka}</td>
+      <td>${escHtml(p.banka)}</td>
       <td class="${VARLIKLAR[p.kod]?.tur === 'Maden' ? 'amb' : 'acc'}" style="font-weight:700">${p.kod}</td>
       <td>${trFmt(p.miktar, 4)}</td>
       <td>${trFmt(ort, dec)}</td>
@@ -541,23 +647,150 @@ function ekraniGuncelle() {
   document.getElementById("tbGecmis").innerHTML = veri.islemler.length ? [...veri.islemler].reverse().map((isl, revIdx) => {
     const gercekIdx = veri.islemler.length - 1 - revIdx;
     const dec = VARLIKLAR[isl.kod]?.ondalik || 4;
+    const notMetin = (isl.not || "").trim();
     return `<tr>
-      <td>${isl.tarih}</td>
+      <td>${escHtml(isl.tarih)}</td>
       <td class="${isl.tip === 'ALIŞ' ? 'pos' : 'neg'}" style="font-weight:700">${isl.tip}</td>
-      <td>${isl.banka}</td>
+      <td>${escHtml(isl.banka)}</td>
       <td>${isl.kod}</td>
       <td>${trFmt(isl.miktar, 4)}</td>
       <td>${trFmt(isl.kur, dec)}</td>
       <td>${trFmt(isl.bsmv, 2)}</td>
       <td>${trFmt(isl.toplam, 2)}</td>
+      <td class="note-cell ${notMetin ? '' : 'muted'}" onclick="islemNotDuzenle(${gercekIdx})" title="Notu düzenle">${notMetin ? escHtml(notMetin) : "+ Not"}</td>
       <td style="text-align:center"><button class="btn btn-danger" style="padding:3px 7px;" onclick="islemSil(${gercekIdx})">X</button></td>
     </tr>`;
-  }).join("") : `<tr><td colspan="9" style="text-align:center; padding:18px;" class="muted">İşlem geçmişi boş.</td></tr>`;
+  }).join("") : `<tr><td colspan="10" style="text-align:center; padding:18px;" class="muted">İşlem geçmişi boş.</td></tr>`;
 
   document.getElementById("lblSonSync").textContent = `Son Bulut Eşitleme: ${veri.son_bulut_esitleme || "-"}`;
+  notlariRenderEt();
+}
+
+// --- Notlar İşlemleri ---
+function notSayacGuncelle() {
+  const len = document.getElementById("inpNotIcerik").value.length;
+  const el = document.getElementById("lblNotSayac");
+  el.textContent = `${len} / ${NOT_MAX_KARAKTER}`;
+  el.className = len > NOT_MAX_KARAKTER ? "neg" : "muted";
+}
+
+function yeniNotFormu() {
+  duzenlenenNotId = null;
+  document.getElementById("lblNotFormBaslik").textContent = "Yeni Yatırım Notu";
+  document.getElementById("inpNotBaslik").value = "";
+  document.getElementById("selNotKategori").value = "Genel";
+  document.getElementById("inpNotIcerik").value = "";
+  document.getElementById("chkNotSabit").checked = false;
+  notSayacGuncelle();
+}
+
+function notDuzenle(id) {
+  const n = (veri.notlar || []).find(x => x.id === id);
+  if (!n) return;
+  duzenlenenNotId = n.id;
+  document.getElementById("lblNotFormBaslik").textContent = "Notu Düzenle";
+  document.getElementById("inpNotBaslik").value = n.baslik || "";
+  document.getElementById("selNotKategori").value = NOT_KATEGORILERI.includes(n.kategori) ? n.kategori : "Genel";
+  document.getElementById("inpNotIcerik").value = n.icerik || "";
+  document.getElementById("chkNotSabit").checked = !!n.sabit;
+  notSayacGuncelle();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function notKaydet() {
+  let baslik = document.getElementById("inpNotBaslik").value.trim();
+  const icerik = document.getElementById("inpNotIcerik").value.trim();
+  const kategori = document.getElementById("selNotKategori").value;
+  const sabit = document.getElementById("chkNotSabit").checked;
+
+  if (!baslik && !icerik) return toast("Başlık veya not içeriği girin");
+  if (icerik.length > NOT_MAX_KARAKTER) return toast(`Not en fazla ${NOT_MAX_KARAKTER} karakter olabilir`);
+  if (!baslik) baslik = icerik.split("\n")[0].slice(0, 50);
+
+  const simdi = simdiStr();
+  veri.notlar = Array.isArray(veri.notlar) ? veri.notlar : [];
+
+  if (duzenlenenNotId) {
+    const idx = veri.notlar.findIndex(x => x.id === duzenlenenNotId);
+    if (idx >= 0) {
+      veri.notlar[idx] = { ...veri.notlar[idx], baslik, kategori, icerik, sabit, guncelleme: simdi };
+    } else {
+      duzenlenenNotId = null;
+    }
+  }
+  if (!duzenlenenNotId) {
+    veri.notlar.push({
+      id: Math.random().toString(36).slice(2, 10),
+      baslik, kategori, icerik, sabit,
+      olusturma: simdi,
+      guncelleme: simdi
+    });
+  }
+
+  veriKaydet(true);
+  yeniNotFormu();
+  notlariRenderEt();
+  toast(navigator.onLine ? "Not kaydedildi" : "Not yerel olarak kaydedildi (çevrimdışı)");
+}
+
+function notSil(id) {
+  if (!confirm("Bu notu silmek istiyor musunuz?")) return;
+  veri.notlar = (veri.notlar || []).filter(x => x.id !== id);
+  if (duzenlenenNotId === id) yeniNotFormu();
+  veriKaydet(true);
+  notlariRenderEt();
+  toast("Not silindi");
+}
+
+function notlariRenderEt() {
+  const kap = document.getElementById("lstNotlar");
+  if (!kap) return;
+  const ara = (document.getElementById("inpNotAra")?.value || "").trim().toLowerCase();
+  const filtre = document.getElementById("selNotFiltre")?.value || "Tümü";
+
+  const sirali = [...(veri.notlar || [])]
+    .filter(n => {
+      const kat = n.kategori || "Genel";
+      if (filtre !== "Tümü" && kat !== filtre) return false;
+      if (!ara) return true;
+      return (n.baslik || "").toLowerCase().includes(ara)
+        || (n.icerik || "").toLowerCase().includes(ara)
+        || kat.toLowerCase().includes(ara);
+    })
+    .sort((a, b) => {
+      const pDiff = (b.sabit ? 1 : 0) - (a.sabit ? 1 : 0);
+      if (pDiff !== 0) return pDiff;
+      return String(b.guncelleme || "").localeCompare(String(a.guncelleme || ""));
+    });
+
+  if (!sirali.length) {
+    kap.innerHTML = `<div class="panel muted" style="text-align:center; padding:22px;">Kayıtlı not bulunamadı.</div>`;
+    return;
+  }
+
+  kap.innerHTML = sirali.map(n => `
+    <div class="note-card ${n.sabit ? "pinned" : ""}">
+      <div class="note-head">
+        <div class="note-title">${n.sabit ? "★ " : ""}${escHtml(n.baslik || "(Başlıksız Not)")}</div>
+        <div class="note-actions">
+          <button class="btn" style="padding:4px 8px;" onclick="notDuzenle('${escHtml(n.id)}')">Düzenle</button>
+          <button class="btn btn-danger" style="padding:4px 8px;" onclick="notSil('${escHtml(n.id)}')">Sil</button>
+        </div>
+      </div>
+      <div class="note-meta">
+        <span class="badge acc">${escHtml(n.kategori || "Genel")}</span>
+        <span>${escHtml(n.guncelleme || n.olusturma || "-")}</span>
+      </div>
+      <div class="note-body">${escHtml(n.icerik || "")}</div>
+    </div>
+  `).join("");
 }
 
 async function kurlariGuncelle() {
+  if (!navigator.onLine) {
+    toast("İnternet yok — yerel kayıtlar gösteriliyor");
+    return;
+  }
   const btn = document.getElementById("btnYenile");
   btn.disabled = true;
   btn.textContent = "...";
@@ -588,27 +821,38 @@ function islemKaydet() {
   const miktar = Number(document.getElementById("inpMiktar").value);
   const kur = Number(document.getElementById("inpKur").value);
   const bsmvAktif = document.getElementById("chkBsmv").checked;
+  const islemNot = (document.getElementById("inpIslemNot").value || "").trim().slice(0, ISLEM_NOT_MAX);
 
   if (!(miktar > 0 && kur > 0)) return toast("Miktar ve kur 0'dan büyük olmalı");
   const ham = miktar * kur;
   const bsmv = (tip === "ALIŞ" && bsmvAktif) ? ham * 0.002 : 0;
   const toplam = tip === "ALIŞ" ? ham + bsmv : ham;
 
-  const d = new Date();
-  const pad = n => String(n).padStart(2, "0");
-  const tarih = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-
   veri.islemler.push({
     id: Math.random().toString(36).slice(2, 10),
-    tarih, tip, banka, kod,
+    tarih: simdiStr(), tip, banka, kod,
     miktar: Number(miktar.toFixed(6)),
     kur: Number(kur.toFixed(6)),
     bsmv: Number(bsmv.toFixed(2)),
-    toplam: Number(toplam.toFixed(2))
+    toplam: Number(toplam.toFixed(2)),
+    not: islemNot
   });
+  document.getElementById("inpIslemNot").value = "";
   veriKaydet(true);
   ekraniGuncelle();
   toast(`${banka} ${kod} ${tip} kaydedildi`);
+}
+
+function islemNotDuzenle(idx) {
+  const isl = veri.islemler[idx];
+  if (!isl) return;
+  const mevcut = isl.not || "";
+  const yeni = prompt(`${isl.tarih} — ${isl.banka} ${isl.kod} (${isl.tip}) işlem notu:`, mevcut);
+  if (yeni === null) return;
+  isl.not = yeni.trim().slice(0, ISLEM_NOT_MAX);
+  veriKaydet(true);
+  ekraniGuncelle();
+  toast("İşlem notu güncellendi");
 }
 
 function islemSil(idx) {
@@ -667,7 +911,7 @@ function kurModalSifirla() {
 
 function makasModalAc() {
   const sel = document.getElementById("mBankaSec");
-  sel.innerHTML = bankalariSirala(veri.bankalar).map(b => `<option value="${b}">${b}</option>`).join("");
+  sel.innerHTML = bankalariSirala(veri.bankalar).map(b => `<option value="${escHtml(b)}">${escHtml(b)}</option>`).join("");
   sel.value = document.getElementById("selAktifBanka").value;
   makasModalDoldur();
   document.getElementById("modalMakas").classList.add("open");
@@ -735,6 +979,7 @@ function jsonYedekYukle(ev) {
       const obj = JSON.parse(r.result);
       if (!obj.islemler) throw new Error("Geçersiz yedek dosyası.");
       veri = bankalariBirlestir(obj);
+      yeniNotFormu();
       veriKaydet(true);
       selectleriDoldur();
       ekraniGuncelle();
@@ -748,12 +993,18 @@ function jsonYedekYukle(ev) {
 async function bulutDurumKontrol() {
   const lbl = document.getElementById("lblBulutDurum");
   if (!sb) {
-    lbl.textContent = "Supabase anahtarları henüz girilmedi (çevrimdışı mod).";
+    lbl.textContent = navigator.onLine
+      ? "Supabase anahtarları henüz girilmedi (çevrimdışı mod)."
+      : "İnternet bağlantısı yok — çevrimdışı modda yerel veriler kullanılıyor.";
     ["btnSbGiris","btnSbKayit","btnSbCikis","btnSbPush","btnSbPull"].forEach(id => document.getElementById(id).disabled = true);
     return;
   }
-  const { data } = await sb.auth.getSession();
-  aktifUser = data?.session?.user || null;
+  try {
+    const { data } = await sb.auth.getSession();
+    aktifUser = data?.session?.user || null;
+  } catch {
+    aktifUser = null;
+  }
   lbl.textContent = aktifUser ? `Bağlı Hesap: ${aktifUser.email}` : "Giriş yapılmadı (çevrimdışı mod).";
   lbl.className = aktifUser ? "pos" : "muted";
   document.getElementById("btnSbGiris").disabled = !!aktifUser;
@@ -764,6 +1015,7 @@ async function bulutDurumKontrol() {
 }
 
 async function sbGiris() {
+  if (!navigator.onLine) return toast("Giriş için internet bağlantısı gerekli");
   const email = document.getElementById("sbEmail").value.trim();
   const password = document.getElementById("sbPass").value;
   const { error } = await sb.auth.signInWithPassword({ email, password });
@@ -774,6 +1026,7 @@ async function sbGiris() {
 }
 
 async function sbKayit() {
+  if (!navigator.onLine) return toast("Kayıt için internet bağlantısı gerekli");
   const email = document.getElementById("sbEmail").value.trim();
   const password = document.getElementById("sbPass").value;
   const invite_code = document.getElementById("sbInvite").value.trim().toUpperCase();
@@ -792,6 +1045,7 @@ async function sbCikis() {
 
 async function sbPush(sessiz = false) {
   if (!aktifUser) return;
+  if (!navigator.onLine) return !sessiz && toast("Bulut için internet bağlantısı gerekli");
   const { error } = await sb.from(SUPABASE_TABLE).upsert({
     user_id: aktifUser.id,
     data: veri,
@@ -807,12 +1061,14 @@ async function sbPush(sessiz = false) {
 
 async function sbPull() {
   if (!aktifUser) return;
+  if (!navigator.onLine) return toast("Bulut için internet bağlantısı gerekli");
   const { data, error } = await sb.from(SUPABASE_TABLE).select("data").eq("user_id", aktifUser.id).maybeSingle();
   if (error) return toast("Çekme hatası: " + error.message);
   if (!data?.data) return toast("Bulutta kayıtlı veri yok");
   veri = bankalariBirlestir(data.data);
   const s = new Date();
   veri.son_bulut_esitleme = s.toLocaleDateString("tr-TR") + " " + s.toLocaleTimeString("tr-TR");
+  yeniNotFormu();
   veriKaydet(false);
   selectleriDoldur();
   ekraniGuncelle();
@@ -824,12 +1080,22 @@ function otoSyncDegisti() {
   veriKaydet(false);
 }
 
+window.addEventListener("online", () => {
+  baglantiDurumuGuncelle();
+  toast("İnternet bağlantısı geri geldi");
+});
+window.addEventListener("offline", () => {
+  baglantiDurumuGuncelle();
+  toast("Çevrimdışı mod: yerel veriler aktif");
+});
+
 if (localStorage.getItem("dodni_yatirim_tema") === "light") document.body.classList.add("light");
+baglantiDurumuGuncelle();
 selectleriDoldur();
 ekraniGuncelle();
 varsayilanKurDoldur();
 bulutDurumKontrol();
-if (location.protocol.startsWith("http")) kurlariGuncelle();
+if (location.protocol.startsWith("http") && navigator.onLine) kurlariGuncelle();
 </script>
 <script>
   if ("serviceWorker" in navigator) {
