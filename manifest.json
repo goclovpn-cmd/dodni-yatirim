@@ -1,10 +1,26 @@
 {
+  "id": "/",
   "name": "DODNI // Yatırım",
   "short_name": "DODNI Yatırım",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#070a0e",
   "theme_color": "#070a0e",
-  "description": "Banka Döviz ve Kıymetli Maden Portföy Takibi"
+  "description": "Banka Döviz ve Kıymetli Maden Portföy Takibi",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
 }
