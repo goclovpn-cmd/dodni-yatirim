@@ -10,7 +10,7 @@ export default async function handler(req, res) {
     CAD: "CADTRY=X",
     AUD: "AUDTRY=X",
     JPY: "JPYTRY=X",
-    SAR: "SARTRY=X",
+    SAR_USD: "SAR=X",
     XAU_ONS: "GC=F",
     XAG_ONS: "SI=F",
     XPT_ONS: "PL=F",
@@ -37,6 +37,11 @@ export default async function handler(req, res) {
     );
 
     const usdTry = kurlar.USD || 0;
+    // Uygulamada JPY "100 Yen" birimiyle gösterilir (masaüstü ile aynı)
+    if (kurlar.JPY) kurlar.JPY = kurlar.JPY * 100;
+    // SAR=X: 1 USD kaç Riyal -> SAR/TRY = USD/TRY ÷ USD/SAR (masaüstü ile aynı yöntem)
+    if (usdTry > 0 && kurlar.SAR_USD) kurlar.SAR = usdTry / kurlar.SAR_USD;
+    delete kurlar.SAR_USD;
     if (usdTry > 0) {
       if (kurlar.XAU_ONS) kurlar.XAU = (kurlar.XAU_ONS * usdTry) / onsGram;
       if (kurlar.XAG_ONS) kurlar.XAG = (kurlar.XAG_ONS * usdTry) / onsGram;
