@@ -1,11 +1,12 @@
-SUPABASE_URL = "https://ezjxkyebokmapdlctsyc.supabase.co"
-SUPABASE_ANON_KEY = "sb_publishable_YzRMnKypeh5_NwJHWztyvQ_t-BCs6fe"
 import sys
 import os
 import json
 import uuid
 import ssl
+import base64
+import shutil
 import zipfile
+import traceback
 import urllib.request
 import urllib.error
 from datetime import datetime, timezone
@@ -14,9 +15,10 @@ from PyQt5.QtWidgets import (
     QLabel, QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
     QComboBox, QDoubleSpinBox, QCheckBox, QTabWidget, QFrame,
     QMessageBox, QDialog, QFormLayout, QLineEdit, QAbstractItemView,
-    QFileDialog, QGroupBox
+    QFileDialog, QGroupBox, QTextEdit, QListWidget, QListWidgetItem,
+    QInputDialog, QDateEdit
 )
-from PyQt5.QtCore import Qt, QThread, pyqtSignal, QUrl
+from PyQt5.QtCore import Qt, QThread, pyqtSignal, QUrl, QDate, QTimer
 from PyQt5.QtGui import QColor, QFont, QDesktopServices
 
 try:
@@ -29,17 +31,199 @@ try:
 except ImportError:
     certifi = None
 
-APP_TITLE = "DODNI // Yatırım — Banka Döviz ve Kıymetli Madenler (v0.4)"
+APP_TITLE = "DODNI // Yatırım — Banka Döviz ve Kıymetli Madenler (v1.1)"
 
-# 2. Supabase projenizi açtığınızda aşağıdaki 2 satıra kendi bilgilerinizi yazın
 SUPABASE_URL = "https://ezjxkyebokmapdlctsyc.supabase.co"
 SUPABASE_ANON_KEY = "sb_publishable_YzRMnKypeh5_NwJHWztyvQ_t-BCs6fe"
 SUPABASE_TABLE = "yatirim_portfoyleri"
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+YASAL_UYARI = (
+    "Yasal Uyarı: Bu uygulama yalnızca kişisel takip amacıyla geliştirilmiştir; bankalar veya Yahoo Finance ile "
+    "resmi bağlantısı yoktur. Spot kurlar gecikmeli/hatalı olabilir. Banka alış/satış kurları, sabitlenmedikçe "
+    "makas ayarına göre hesaplanan TAHMİNİ değerlerdir. Yatırım tavsiyesi değildir."
+)
+
+
+def _uygulama_dizini():
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _veri_dizini_bul():
+    """Veriler kalıcı kullanıcı klasöründe (%APPDATA%\\DODNI_Yatirim\\data) tutulur."""
+    taban = os.environ.get("APPDATA") or os.path.expanduser("~")
+    return os.path.join(taban, "DODNI_Yatirim", "data")
+
+
+DATA_DIR = _veri_dizini_bul()
 DATA_FILE = os.path.join(DATA_DIR, "yatirim_data.json")
 SESSION_FILE = os.path.join(DATA_DIR, "sb_session.json")
+ALARM_DURUM_FILE = os.path.join(DATA_DIR, "alarm_durum.json")
+LOG_FILE = os.path.join(DATA_DIR, "hata_log.log")
+
+
+def eski_veriyi_tasi():
+    """v1.0 ve öncesinde veriler program klasörüne (kurulu sürümde _internal\\data) yazılıyordu."""
+    if os.path.exists(DATA_FILE):
+        return
+    adaylar = [
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"),
+        os.path.join(_uygulama_dizini(), "data"),
+        os.path.join(_uygulama_dizini(), "_internal", "data"),
+    ]
+    for eski in adaylar:
+        if os.path.abspath(eski) == os.path.abspath(DATA_DIR):
+            continue
+        if os.path.exists(os.path.join(eski, "yatirim_data.json")):
+            os.makedirs(DATA_DIR, exist_ok=True)
+            for ad in ("yatirim_data.json", "sb_session.json"):
+                kaynak = os.path.join(eski, ad)
+                if os.path.exists(kaynak):
+                    shutil.copy2(kaynak, os.path.join(DATA_DIR, ad))
+            return
+
+
+def hata_yakalayici_kur():
+    """Slotlardaki yakalanmamış hatalar PyQt5'te uygulamayı kapatır; bunun yerine kaydet ve göster."""
+    def yakala(exc_type, exc, tb):
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc, tb)
+            return
+        metin = "".join(traceback.format_exception(exc_type, exc, tb))
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(LOG_FILE, "a", encoding="utf-8") as f:
+                f.write(f"\n===== {datetime.now().strftime('%d.%m.%Y %H:%M:%S')} =====\n{metin}")
+        except Exception:
+            pass
+        try:
+            app = QApplication.instance()
+            if app is not None and QThread.currentThread() == app.thread():
+                QMessageBox.critical(
+                    None, "Beklenmeyen Hata",
+                    "İşlem sırasında beklenmeyen bir hata oluştu. Kayıtlı verileriniz korunmuştur.\n\n"
+                    f"{exc_type.__name__}: {exc}\n\nAyrıntılar: {LOG_FILE}"
+                )
+        except Exception:
+            pass
+    sys.excepthook = yakala
+
+
+def _dpapi(veri, sifrele):
+    """Windows DPAPI ile veriyi mevcut Windows kullanıcısına bağlı olarak şifreler / çözer."""
+    import ctypes
+    from ctypes import wintypes
+
+    class BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    tampon = ctypes.create_string_buffer(veri, len(veri))
+    giris = BLOB(len(veri), ctypes.cast(tampon, ctypes.POINTER(ctypes.c_char)))
+    cikis = BLOB()
+    crypt32 = ctypes.windll.crypt32
+    fonk = crypt32.CryptProtectData if sifrele else crypt32.CryptUnprotectData
+    if not fonk(ctypes.byref(giris), None, None, None, None, 0x01, ctypes.byref(cikis)):
+        raise OSError("DPAPI işlemi başarısız.")
+    try:
+        return ctypes.string_at(cikis.pbData, cikis.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(ctypes.cast(cikis.pbData, ctypes.c_void_p))
+
+
+# Bulut karşılaştırmasında ve indirmede cihaza özgü kabul edilen alanlar
+CIHAZA_OZEL_ALANLAR = ("spot_kurlar", "son_guncelleme", "son_bulut_esitleme", "otomatik_esitle")
+
+
+def veri_imzasi(veri):
+    """Kur, zaman damgası gibi değişken alanlardan arındırılmış, sıradan bağımsız içerik özeti."""
+    if not isinstance(veri, dict):
+        return None
+
+    def f(v):
+        try:
+            return round(float(v), 6)
+        except Exception:
+            return 0.0
+
+    islemler = sorted(
+        json.dumps([str(i.get("id", "")), str(i.get("tarih", "")), str(i.get("tip", "")),
+                    str(i.get("banka", "")), str(i.get("kod", "")), f(i.get("miktar")), f(i.get("kur")),
+                    round(f(i.get("bsmv")), 2), round(f(i.get("toplam")), 2), str(i.get("not", "") or "")],
+                   ensure_ascii=False)
+        for i in (veri.get("islemler") or []) if isinstance(i, dict)
+    )
+    notlar = sorted(
+        json.dumps([str(n.get("id", "")), str(n.get("baslik", "")), str(n.get("kategori", "")),
+                    str(n.get("icerik", "")), bool(n.get("sabit")), str(n.get("guncelleme", ""))],
+                   ensure_ascii=False)
+        for n in (veri.get("notlar") or []) if isinstance(n, dict)
+    )
+    bankalar = sorted(
+        (str(k), f((v or {}).get("alis_makas")), f((v or {}).get("satis_makas")))
+        for k, v in (veri.get("bankalar") or {}).items()
+    )
+    manuel = sorted(
+        (str(k), f((v or {}).get("alis")), f((v or {}).get("satis")))
+        for k, v in (veri.get("manuel_banka_kurlari") or {}).items()
+    )
+    alarmlar = sorted(
+        (str(k), f((v or {}).get("alt")), f((v or {}).get("ust")), str((v or {}).get("banka", "") or ""))
+        for k, v in (veri.get("alarmlar") or {}).items()
+    )
+    return json.dumps([islemler, notlar, bankalar, manuel, alarmlar], ensure_ascii=False)
+
+
+def veri_bos_mu(veri):
+    return not (veri.get("islemler") or veri.get("notlar") or veri.get("manuel_banka_kurlari") or veri.get("alarmlar"))
+
+
+def kronolojik(islemler):
+    """İşlemleri tarih sırasına koyar; aynı dakikadakiler giriş sırasını korur."""
+    return [x for _, x in sorted(enumerate(islemler), key=lambda p: (str(p[1].get("tarih", "")), p[0]))]
+
+
+def portfoy_hesapla(islemler):
+    """
+    Tarih sıralı ağırlıklı ortalama maliyet.
+    Döner: (pozisyonlar, realize_haritasi {islem_id: TL}, uyarilar)
+    Gerçekleşen K/Z = satış tutarı (satıştaki banka alış kuru x miktar) - ortalama maliyet x miktar
+    """
+    poz, realize, uyarilar = {}, {}, []
+    for isl in kronolojik(islemler):
+        anahtar = (isl.get("banka", ""), isl.get("kod", ""))
+        p = poz.setdefault(anahtar, {"miktar": 0.0, "maliyet": 0.0})
+        miktar = float(isl.get("miktar", 0) or 0)
+        if isl.get("tip") == "ALIŞ":
+            p["miktar"] += miktar
+            p["maliyet"] += float(isl.get("toplam", 0) or 0)
+        elif isl.get("tip") == "SATIŞ":
+            if p["miktar"] <= 1e-9:
+                uyarilar.append(f"{anahtar[0]} {anahtar[1]} ({isl.get('tarih')}): Elde varlık yokken satış kaydı.")
+                realize[isl.get("id")] = 0.0
+                continue
+            dus = miktar
+            if miktar > p["miktar"] + 1e-9:
+                uyarilar.append(
+                    f"{anahtar[0]} {anahtar[1]} ({isl.get('tarih')}): Satış miktarı ({tr_fmt(miktar, 4)}) "
+                    f"eldekinden ({tr_fmt(p['miktar'], 4)}) fazla."
+                )
+                dus = p["miktar"]
+            ort = p["maliyet"] / p["miktar"]
+            gelir = dus * float(isl.get("kur", 0) or 0)
+            realize[isl.get("id")] = round(gelir - dus * ort, 2)
+            p["miktar"] -= dus
+            p["maliyet"] -= dus * ort
+            if p["miktar"] <= 1e-8:
+                p["miktar"] = 0.0
+                p["maliyet"] = 0.0
+    acik = {k: v for k, v in poz.items() if v["miktar"] > 1e-6}
+    return acik, realize, uyarilar
 TROY_OZ_GRAM = 31.1034768
+
+NOT_KATEGORILERI = ["Genel", "Döviz", "Altın / Maden", "Banka", "Strateji"]
+NOT_MAX_KARAKTER = 2000
+ISLEM_NOT_MAX = 140
 
 TR_ALFABE = "0123456789abcçdefgğhıijklmnoöpqrsştuüvwxyz"
 TR_HARITA = {ch: idx for idx, ch in enumerate(TR_ALFABE)}
@@ -129,15 +313,33 @@ class SupabaseClient:
         if os.path.exists(self.session_path):
             try:
                 with open(self.session_path, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                    data = json.load(f)
+                eski_duz = True
+                if isinstance(data, dict) and data.get("format") == "dpapi":
+                    data = json.loads(_dpapi(base64.b64decode(data["veri"]), sifrele=False).decode("utf-8"))
+                    eski_duz = False
+                if isinstance(data, dict):
+                    if eski_duz and sys.platform == "win32" and data.get("access_token"):
+                        self.session = data
+                        self._oturum_kaydet()  # eski düz metin oturumu şifreli biçime taşı
+                    return data
             except Exception:
                 pass
         return {}
 
     def _oturum_kaydet(self):
         os.makedirs(os.path.dirname(self.session_path), exist_ok=True)
-        with open(self.session_path, "w", encoding="utf-8") as f:
-            json.dump(self.session, f, ensure_ascii=False, indent=2)
+        kayit = self.session
+        if sys.platform == "win32":
+            try:
+                sifreli = _dpapi(json.dumps(self.session, ensure_ascii=False).encode("utf-8"), sifrele=True)
+                kayit = {"format": "dpapi", "veri": base64.b64encode(sifreli).decode("ascii")}
+            except Exception:
+                kayit = self.session
+        tmp = self.session_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(kayit, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, self.session_path)
 
     def cikis_yap(self):
         self.session = {}
@@ -218,11 +420,18 @@ class SupabaseClient:
         rt = self.session.get("refresh_token")
         if not rt:
             raise RuntimeError("Oturum süresi doldu, lütfen tekrar giriş yapın.")
-        _, res = self._istek(
-            "POST",
-            "/auth/v1/token?grant_type=refresh_token",
-            {"refresh_token": rt}
-        )
+        try:
+            _, res = self._istek(
+                "POST",
+                "/auth/v1/token?grant_type=refresh_token",
+                {"refresh_token": rt}
+            )
+        except RuntimeError:
+            self.cikis_yap()
+            raise RuntimeError("Oturum yenilenemedi, lütfen tekrar giriş yapın.")
+        if not res or not res.get("access_token"):
+            self.cikis_yap()
+            raise RuntimeError("Oturum yenilenemedi, lütfen tekrar giriş yapın.")
         self.session["access_token"] = res.get("access_token", "")
         self.session["refresh_token"] = res.get("refresh_token", rt)
         self._oturum_kaydet()
@@ -259,7 +468,7 @@ class SupabaseClient:
                 raise
         if not rows:
             return None
-        return rows[0].get("data")
+        return rows[0]
 
 
 class KurCekmeThread(QThread):
@@ -321,7 +530,6 @@ class KurCekmeThread(QThread):
                     if usd_try > 0:
                         sonuc[kod] = round((fiyat * usd_try) / TROY_OZ_GRAM, 4)
                 elif kod == "SAR":
-                    # SAR=X (USD/SAR) üzerinden çapraz kur: USD/TRY / USD/SAR
                     if usd_try > 0 and fiyat > 0:
                         sonuc[kod] = round(usd_try / fiyat, 4)
                 elif kod == "JPY":
@@ -366,8 +574,8 @@ class BulutIslemThread(QThread):
                 self.sb.buluta_gonder(self.payload["veri"])
                 self.bitti.emit("push", datetime.now().strftime("%d.%m.%Y %H:%M:%S"))
             elif self.islem == "pull":
-                veri = self.sb.buluttan_cek()
-                self.bitti.emit("pull", veri)
+                kayit = self.sb.buluttan_cek()
+                self.bitti.emit("pull", kayit)
         except Exception as e:
             self.hata.emit(self.islem, str(e))
 
@@ -542,18 +750,46 @@ class DodniYatirimApp(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(APP_TITLE)
-        self.resize(1340, 800)
-        self.setMinimumSize(1140, 700)
+        self.resize(1340, 820)
+        self.setMinimumSize(1140, 720)
         self.kur_thread = None
         self.bulut_thread = None
+        self.secili_not_id = None
+        self._bekleyen_bulut = None  # ("push"/"pull", sessiz)
+        self._bulut_sessiz = False
+        self.tetiklenen_alarmlar = self._alarm_durum_oku()
 
+        eski_veriyi_tasi()
         self.sb = SupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY, SESSION_FILE)
         self.veri = self._veri_yukle()
         self._stil_uygula()
         self._arayuz_kur()
         self._bulut_durum_guncelle()
         self._ekrani_guncelle()
+
+        self.oto_timer = QTimer(self)
+        self.oto_timer.timeout.connect(self.kurlari_guncelle)
+
         self.kurlari_guncelle()
+        if self.sb.yapilandirildi_mi() and self.sb.giris_yapildi_mi():
+            QTimer.singleShot(1500, lambda: self._buluttan_cek_baslat(sessiz=True))
+
+    def _alarm_durum_oku(self):
+        try:
+            with open(ALARM_DURUM_FILE, "r", encoding="utf-8") as f:
+                return set(str(x) for x in json.load(f))
+        except Exception:
+            return set()
+
+    def _alarm_durum_kaydet(self):
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            tmp = ALARM_DURUM_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(sorted(self.tetiklenen_alarmlar), f, ensure_ascii=False)
+            os.replace(tmp, ALARM_DURUM_FILE)
+        except Exception:
+            pass
 
     def _varsayilan_veri(self):
         return {
@@ -561,7 +797,8 @@ class DodniYatirimApp(QMainWindow):
             "spot_kurlar": {},
             "manuel_banka_kurlari": {},  # {"Banka|KOD": {"alis": x, "satis": y}}
             "alarmlar": {},              # {"KOD": {"alt": x, "ust": y}}
-            "islemler": [],
+            "islemler": [],              # [..., "not": "kısa işlem notu"]
+            "notlar": [],                # [{"id", "baslik", "kategori", "icerik", "sabit", "olusturma", "guncelleme"}]
             "son_guncelleme": "-",
             "son_bulut_esitleme": "-",
             "otomatik_esitle": False,
@@ -591,7 +828,10 @@ class DodniYatirimApp(QMainWindow):
         veri_obj["bankalar"] = sirali
         veri_obj.setdefault("manuel_banka_kurlari", {})
         veri_obj.setdefault("alarmlar", {})
-        veri_obj.setdefault("islemler", [])
+        if not isinstance(veri_obj.get("islemler"), list):
+            veri_obj["islemler"] = []
+        if not isinstance(veri_obj.get("notlar"), list):
+            veri_obj["notlar"] = []
         return veri_obj
 
     def _veri_kaydet(self, buluta_it=False):
@@ -669,16 +909,48 @@ class DodniYatirimApp(QMainWindow):
             QPushButton#AnaButon:hover {
                 background-color: #007ca8;
             }
-            QComboBox, QDoubleSpinBox, QLineEdit {
+            QPushButton#TehlikeButon {
+                background-color: #3a171c;
+                border-color: #ff5c5c;
+                color: #ff8080;
+            }
+            QPushButton#TehlikeButon:hover {
+                background-color: #541f27;
+                color: #ffffff;
+            }
+            QComboBox, QDoubleSpinBox, QLineEdit, QTextEdit {
                 background-color: #091017;
                 border: 1px solid #244059;
                 border-radius: 5px;
                 padding: 5px 9px;
-                min-height: 22px;
                 color: #ffffff;
             }
-            QComboBox:hover, QDoubleSpinBox:hover, QLineEdit:hover {
+            QComboBox, QDoubleSpinBox, QLineEdit {
+                min-height: 22px;
+            }
+            QComboBox:hover, QDoubleSpinBox:hover, QLineEdit:hover, QTextEdit:hover, QTextEdit:focus {
                 border-color: #00d2ff;
+            }
+            QListWidget {
+                background-color: #091017;
+                border: 1px solid #1f364d;
+                border-radius: 6px;
+                padding: 4px;
+                color: #eef5fc;
+                outline: 0;
+            }
+            QListWidget::item {
+                padding: 8px 10px;
+                border-bottom: 1px solid #152534;
+                border-radius: 4px;
+            }
+            QListWidget::item:hover {
+                background-color: #122130;
+            }
+            QListWidget::item:selected {
+                background-color: #173a54;
+                color: #ffffff;
+                border: 1px solid #00d2ff;
             }
             QComboBox QAbstractItemView {
                 background-color: #0d141c;
@@ -767,6 +1039,12 @@ class DodniYatirimApp(QMainWindow):
         self.btn_yenile.clicked.connect(self.kurlari_guncelle)
         ust.addWidget(self.btn_yenile)
 
+        self.cmb_oto = QComboBox()
+        self.cmb_oto.addItems(["Oto: Kapalı", "Oto: 5 dk", "Oto: 15 dk", "Oto: 30 dk"])
+        self.cmb_oto.setToolTip("Kurları ve alarmları belirli aralıklarla otomatik günceller")
+        self.cmb_oto.currentIndexChanged.connect(self._oto_ayar_degisti)
+        ust.addWidget(self.cmb_oto)
+
         ana.addLayout(ust)
 
         # Özet Kartları
@@ -775,15 +1053,20 @@ class DodniYatirimApp(QMainWindow):
         self.lbl_toplam_banka = self._kart_olustur(kartlar, "BANKA BOZDURMA DEĞERİ")
         self.lbl_toplam_spot = self._kart_olustur(kartlar, "SERBEST PİYASA (SPOT)")
         self.lbl_toplam_maliyet = self._kart_olustur(kartlar, "TOPLAM MALİYET (BSMV)")
-        self.lbl_net_kz = self._kart_olustur(kartlar, "NET KÂR / ZARAR")
+        self.lbl_net_kz = self._kart_olustur(kartlar, "AÇIK POZİSYON K/Z")
+        self.lbl_realize = self._kart_olustur(kartlar, "GERÇEKLEŞEN K/Z")
         self.lbl_makas_fark = self._kart_olustur(kartlar, "BANKA MAKAS FARKI")
         ana.addLayout(kartlar)
 
-        # Hızlı İşlem Barı
+        # Hızlı İşlem Barı (2 satırlı ferah yerleşim: işlem alanları + kısa not)
         islem_frame = QFrame()
         islem_frame.setObjectName("Kart")
-        islem_lay = QHBoxLayout(islem_frame)
-        islem_lay.setSpacing(9)
+        islem_dis = QVBoxLayout(islem_frame)
+        islem_dis.setContentsMargins(6, 4, 6, 4)
+        islem_dis.setSpacing(8)
+
+        islem_satir1 = QHBoxLayout()
+        islem_satir1.setSpacing(9)
 
         self.cmb_islem_tip = QComboBox()
         self.cmb_islem_tip.setMinimumWidth(85)
@@ -819,17 +1102,38 @@ class DodniYatirimApp(QMainWindow):
         self.chk_bsmv = QCheckBox("BSMV (%0,2)")
         self.chk_bsmv.setChecked(True)
 
-        btn_islem_ekle = QPushButton("İşlemi Kaydet")
-        btn_islem_ekle.setObjectName("AnaButon")
-        btn_islem_ekle.setMinimumWidth(120)
-        btn_islem_ekle.clicked.connect(self._islem_kaydet)
+        self.dt_islem = QDateEdit(QDate.currentDate())
+        self.dt_islem.setCalendarPopup(True)
+        self.dt_islem.setDisplayFormat("dd.MM.yyyy")
+        self.dt_islem.setMaximumDate(QDate.currentDate().addDays(1))
+        self.dt_islem.setToolTip("İşlem tarihi (geçmiş tarihli işlem girebilirsiniz)")
 
         for w in [
             self.cmb_islem_tip, self.cmb_islem_banka, self.cmb_islem_varlik,
-            self.spn_miktar, self.spn_kur, self.chk_bsmv, btn_islem_ekle
+            self.spn_miktar, self.spn_kur, self.dt_islem, self.chk_bsmv
         ]:
-            islem_lay.addWidget(w)
+            islem_satir1.addWidget(w)
 
+        islem_satir2 = QHBoxLayout()
+        islem_satir2.setSpacing(9)
+
+        lbl_not = QLabel("İşlem Notu:")
+        lbl_not.setStyleSheet("color: #9cb6cc;")
+        self.txt_islem_not = QLineEdit()
+        self.txt_islem_not.setMaxLength(ISLEM_NOT_MAX)
+        self.txt_islem_not.setPlaceholderText("İsteğe bağlı tek satırlık not (örn. Maaş günü kademeli alım, hedef bozdurma)...")
+
+        btn_islem_ekle = QPushButton("İşlemi Kaydet")
+        btn_islem_ekle.setObjectName("AnaButon")
+        btn_islem_ekle.setMinimumWidth(135)
+        btn_islem_ekle.clicked.connect(self._islem_kaydet)
+
+        islem_satir2.addWidget(lbl_not)
+        islem_satir2.addWidget(self.txt_islem_not, 1)
+        islem_satir2.addWidget(btn_islem_ekle)
+
+        islem_dis.addLayout(islem_satir1)
+        islem_dis.addLayout(islem_satir2)
         ana.addWidget(islem_frame)
 
         # Sekmeler (DPI uyumlu font doğrudan tabBar'a atanır)
@@ -847,14 +1151,18 @@ class DodniYatirimApp(QMainWindow):
         k_lay.setContentsMargins(8, 8, 8, 8)
         k_lay.setSpacing(6)
 
-        ipucu = QLabel("İpucu: Herhangi bir satıra çift tıklayarak o bankanın alış/satış kurunu elle sabitleyebilir veya hedef kur alarmı kurabilirsiniz.")
+        ipucu = QLabel(
+            "Banka kurları makas ayarına göre TAHMİNİDİR. Gerçek kuru sabitlemek veya hedef alarm kurmak için "
+            "satıra çift tıklayın (alarm, o an seçili bankaya göre kurulur)."
+        )
         ipucu.setStyleSheet("color: #9cb6cc;")
+        ipucu.setWordWrap(True)
         k_lay.addWidget(ipucu)
 
         self.tbl_kurlar = self._tablo_olustur([
             "Kod", "Varlık", "Tür",
-            "Serbest Piyasa\n(Spot)", "Banka Alış\n(Bozdurma)",
-            "Banka Satış\n(Alma)", "Makas\n(TL)", "Makas\n(%)", "Hedef / Durum"
+            "Serbest Piyasa\n(Spot)", "Banka Alış\n(Bozdurma)*",
+            "Banka Satış\n(Alma)*", "Makas\n(TL)", "Makas\n(%)", "Hedef / Durum"
         ])
         self.tbl_kurlar.cellDoubleClicked.connect(self._kur_satir_cift_tikla)
         k_lay.addWidget(self.tbl_kurlar)
@@ -872,21 +1180,299 @@ class DodniYatirimApp(QMainWindow):
         tab_gecmis = QWidget()
         g_lay = QVBoxLayout(tab_gecmis)
         g_lay.setContentsMargins(8, 8, 8, 8)
+        g_lay.setSpacing(6)
+
+        gecmis_ipucu = QLabel("İpucu: Bir işlem satırına çift tıklayarak veya 'Notu Düzenle' butonuna basarak işlem notunu güncelleyebilirsiniz.")
+        gecmis_ipucu.setStyleSheet("color: #9cb6cc;")
+        g_lay.addWidget(gecmis_ipucu)
+
         self.tbl_islemler = self._tablo_olustur([
             "Tarih", "İşlem", "Banka", "Varlık", "Miktar",
-            "Birim Kur\n(TL)", "BSMV\n(TL)", "Toplam Tutar\n(TL)"
+            "Birim Kur\n(TL)", "BSMV\n(TL)", "Toplam Tutar\n(TL)", "Gerçekleşen\nK/Z (TL)", "Not"
         ])
-        btn_sil = QPushButton("Seçili İşlemi Sil")
-        btn_sil.clicked.connect(self._secili_islemi_sil)
+        self.tbl_islemler.cellDoubleClicked.connect(self._islem_notu_duzenle)
         g_lay.addWidget(self.tbl_islemler)
-        g_lay.addWidget(btn_sil, alignment=Qt.AlignRight)
+
+        gecmis_btn_row = QHBoxLayout()
+        gecmis_btn_row.addStretch()
+        btn_not_duzenle = QPushButton("Seçili İşlem Notunu Düzenle")
+        btn_not_duzenle.clicked.connect(self._islem_notu_duzenle)
+        btn_sil = QPushButton("Seçili İşlemi Sil")
+        btn_sil.setObjectName("TehlikeButon")
+        btn_sil.clicked.connect(self._secili_islemi_sil)
+        gecmis_btn_row.addWidget(btn_not_duzenle)
+        gecmis_btn_row.addWidget(btn_sil)
+        g_lay.addLayout(gecmis_btn_row)
         self.sekmeler.addTab(tab_gecmis, "İşlem Geçmişi")
 
-        # Sekme 4: Yedekleme ve Bulut Senkronizasyonu
+        # Sekme 4: Yatırım Notları
+        tab_notlar = self._notlar_sekmesi_olustur()
+        self.sekmeler.addTab(tab_notlar, "Notlar")
+
+        # Sekme 5: Yedekleme ve Bulut Senkronizasyonu
         tab_yedek = self._yedek_bulut_sekmesi_olustur()
         self.sekmeler.addTab(tab_yedek, "Yedek ve Bulut")
 
         ana.addWidget(self.sekmeler)
+
+        lbl_uyari = QLabel(YASAL_UYARI)
+        lbl_uyari.setWordWrap(True)
+        lbl_uyari.setStyleSheet("color: #6d8499; font-size: 11px;")
+        ana.addWidget(lbl_uyari)
+
+    def _oto_ayar_degisti(self, idx):
+        self.oto_timer.stop()
+        dakikalar = {1: 5, 2: 15, 3: 30}
+        if idx in dakikalar:
+            self.oto_timer.start(dakikalar[idx] * 60 * 1000)
+            self.lbl_durum.setText(f"Otomatik güncelleme: {dakikalar[idx]} dakikada bir")
+
+    def _notlar_sekmesi_olustur(self):
+        tab = QWidget()
+        ana = QHBoxLayout(tab)
+        ana.setContentsMargins(12, 12, 12, 12)
+        ana.setSpacing(14)
+
+        # Sol Panel: Not Listesi ve Filtreler
+        grp_liste = QGroupBox("Kayıtlı Notlar")
+        sol = QVBoxLayout(grp_liste)
+        sol.setSpacing(8)
+
+        filtre_row = QHBoxLayout()
+        filtre_row.setSpacing(8)
+        self.txt_not_ara = QLineEdit()
+        self.txt_not_ara.setPlaceholderText("Notlarda ara...")
+        self.txt_not_ara.textChanged.connect(self._not_listesini_yenile)
+
+        self.cmb_not_filtre = QComboBox()
+        self.cmb_not_filtre.addItems(["Tümü"] + NOT_KATEGORILERI)
+        self.cmb_not_filtre.currentTextChanged.connect(self._not_listesini_yenile)
+
+        filtre_row.addWidget(self.txt_not_ara, 2)
+        filtre_row.addWidget(self.cmb_not_filtre, 1)
+        sol.addLayout(filtre_row)
+
+        self.lst_notlar = QListWidget()
+        self.lst_notlar.itemSelectionChanged.connect(self._not_secildi)
+        sol.addWidget(self.lst_notlar)
+
+        btn_yeni_not = QPushButton("+ Yeni Not")
+        btn_yeni_not.setObjectName("AnaButon")
+        btn_yeni_not.clicked.connect(self._yeni_not_hazirla)
+        sol.addWidget(btn_yeni_not)
+
+        # Sağ Panel: Not Düzenleyici
+        grp_editor = QGroupBox("Not Düzenleyici")
+        sag = QVBoxLayout(grp_editor)
+        sag.setSpacing(10)
+
+        ust_row = QHBoxLayout()
+        ust_row.setSpacing(8)
+
+        self.txt_not_baslik = QLineEdit()
+        self.txt_not_baslik.setMaxLength(120)
+        self.txt_not_baslik.setPlaceholderText("Not başlığı (örn. Aralık Altın Stratejisi)...")
+
+        self.cmb_not_kategori = QComboBox()
+        self.cmb_not_kategori.setMinimumWidth(135)
+        self.cmb_not_kategori.addItems(NOT_KATEGORILERI)
+
+        self.chk_not_sabit = QCheckBox("Üste Sabitle")
+
+        ust_row.addWidget(self.txt_not_baslik, 3)
+        ust_row.addWidget(self.cmb_not_kategori, 1)
+        ust_row.addWidget(self.chk_not_sabit)
+        sag.addLayout(ust_row)
+
+        self.txt_not_icerik = QTextEdit()
+        self.txt_not_icerik.setPlaceholderText(
+            "Hedef seviyeler, banka makas gözlemleri, alım-satım planları veya hatırlatmalarınızı buraya yazın..."
+        )
+        self.txt_not_icerik.textChanged.connect(self._not_karakter_sayaci_guncelle)
+        sag.addWidget(self.txt_not_icerik)
+
+        alt_row = QHBoxLayout()
+        alt_row.setSpacing(8)
+
+        self.lbl_not_bilgi = QLabel(f"Yeni not  |  0 / {NOT_MAX_KARAKTER} karakter")
+        self.lbl_not_bilgi.setStyleSheet("color: #9cb6cc;")
+
+        self.btn_not_sil = QPushButton("Notu Sil")
+        self.btn_not_sil.setObjectName("TehlikeButon")
+        self.btn_not_sil.setEnabled(False)
+        self.btn_not_sil.clicked.connect(self._not_sil)
+
+        btn_not_kaydet = QPushButton("Notu Kaydet")
+        btn_not_kaydet.setObjectName("AnaButon")
+        btn_not_kaydet.clicked.connect(self._not_kaydet)
+
+        alt_row.addWidget(self.lbl_not_bilgi)
+        alt_row.addStretch()
+        alt_row.addWidget(self.btn_not_sil)
+        alt_row.addWidget(btn_not_kaydet)
+        sag.addLayout(alt_row)
+
+        ana.addWidget(grp_liste, 2)
+        ana.addWidget(grp_editor, 3)
+        return tab
+
+    def _sirali_notlar(self):
+        notlar = self.veri.get("notlar", [])
+        return sorted(
+            notlar,
+            key=lambda n: (1 if n.get("sabit") else 0, str(n.get("guncelleme", ""))),
+            reverse=True,
+        )
+
+    def _not_listesini_yenile(self):
+        if not hasattr(self, "lst_notlar"):
+            return
+        arama = self.txt_not_ara.text().strip().lower()
+        filtre = self.cmb_not_filtre.currentText()
+
+        self.lst_notlar.blockSignals(True)
+        self.lst_notlar.clear()
+
+        secilecek_satir = -1
+        for n in self._sirali_notlar():
+            kat = n.get("kategori", "Genel")
+            if filtre != "Tümü" and kat != filtre:
+                continue
+            baslik = str(n.get("baslik", "")).strip() or "(Başlıksız Not)"
+            icerik = str(n.get("icerik", ""))
+            if arama and (arama not in baslik.lower() and arama not in icerik.lower() and arama not in kat.lower()):
+                continue
+
+            on_ek = "★ " if n.get("sabit") else ""
+            tarih = n.get("guncelleme", n.get("olusturma", "-"))
+            ozet = " ".join(icerik.split())
+            if len(ozet) > 58:
+                ozet = ozet[:58] + "..."
+            metin = f"{on_ek}{baslik}\n[{kat}] • {tarih}" + (f"\n{ozet}" if ozet else "")
+
+            item = QListWidgetItem(metin)
+            item.setData(Qt.UserRole, n.get("id"))
+            if n.get("sabit"):
+                item.setForeground(QColor("#ffb700"))
+            self.lst_notlar.addItem(item)
+            if n.get("id") == self.secili_not_id:
+                secilecek_satir = self.lst_notlar.count() - 1
+
+        if secilecek_satir >= 0:
+            self.lst_notlar.setCurrentRow(secilecek_satir)
+        self.lst_notlar.blockSignals(False)
+        self._not_karakter_sayaci_guncelle()
+
+    def _not_secildi(self):
+        item = self.lst_notlar.currentItem()
+        if not item:
+            return
+        not_id = item.data(Qt.UserRole)
+        bulunan = next((n for n in self.veri.get("notlar", []) if n.get("id") == not_id), None)
+        if not bulunan:
+            return
+
+        self.secili_not_id = not_id
+        self.txt_not_baslik.setText(bulunan.get("baslik", ""))
+        kat = bulunan.get("kategori", "Genel")
+        if kat in NOT_KATEGORILERI:
+            self.cmb_not_kategori.setCurrentText(kat)
+        self.chk_not_sabit.setChecked(bool(bulunan.get("sabit", False)))
+        self.txt_not_icerik.setPlainText(bulunan.get("icerik", ""))
+        self.btn_not_sil.setEnabled(True)
+        self._not_karakter_sayaci_guncelle()
+
+    def _yeni_not_hazirla(self):
+        self.secili_not_id = None
+        self.lst_notlar.blockSignals(True)
+        self.lst_notlar.clearSelection()
+        self.lst_notlar.setCurrentRow(-1)
+        self.lst_notlar.blockSignals(False)
+        self.txt_not_baslik.clear()
+        self.cmb_not_kategori.setCurrentText("Genel")
+        self.chk_not_sabit.setChecked(False)
+        self.txt_not_icerik.clear()
+        self.btn_not_sil.setEnabled(False)
+        self.txt_not_baslik.setFocus()
+        self._not_karakter_sayaci_guncelle()
+
+    def _not_karakter_sayaci_guncelle(self):
+        if not hasattr(self, "lbl_not_bilgi"):
+            return
+        uzunluk = len(self.txt_not_icerik.toPlainText())
+        durum = "Yeni not"
+        if self.secili_not_id:
+            bulunan = next((n for n in self.veri.get("notlar", []) if n.get("id") == self.secili_not_id), None)
+            if bulunan:
+                durum = f"Son güncelleme: {bulunan.get('guncelleme', '-')}"
+        self.lbl_not_bilgi.setText(f"{durum}  |  {uzunluk} / {NOT_MAX_KARAKTER} karakter")
+        self.lbl_not_bilgi.setStyleSheet("color: #ff5c5c;" if uzunluk > NOT_MAX_KARAKTER else "color: #9cb6cc;")
+
+    def _not_kaydet(self):
+        baslik = self.txt_not_baslik.text().strip()
+        icerik = self.txt_not_icerik.toPlainText().strip()
+        kategori = self.cmb_not_kategori.currentText()
+        sabit = self.chk_not_sabit.isChecked()
+
+        if not baslik and not icerik:
+            QMessageBox.warning(self, "Eksik Bilgi", "Kaydetmek için en az başlık veya not içeriği girin.")
+            return
+        if len(icerik) > NOT_MAX_KARAKTER:
+            QMessageBox.warning(
+                self, "Karakter Sınırı",
+                f"Not içeriği en fazla {NOT_MAX_KARAKTER} karakter olabilir (mevcut: {len(icerik)})."
+            )
+            return
+
+        if not baslik:
+            baslik = icerik.splitlines()[0][:50]
+
+        simdi = datetime.now().strftime("%Y-%m-%d %H:%M")
+        notlar = self.veri.setdefault("notlar", [])
+
+        if self.secili_not_id:
+            bulunan = next((n for n in notlar if n.get("id") == self.secili_not_id), None)
+            if bulunan:
+                bulunan["baslik"] = baslik
+                bulunan["kategori"] = kategori
+                bulunan["icerik"] = icerik
+                bulunan["sabit"] = sabit
+                bulunan["guncelleme"] = simdi
+            else:
+                self.secili_not_id = None
+
+        if not self.secili_not_id:
+            yeni_id = str(uuid.uuid4())[:8]
+            notlar.append({
+                "id": yeni_id,
+                "baslik": baslik,
+                "kategori": kategori,
+                "icerik": icerik,
+                "sabit": sabit,
+                "olusturma": simdi,
+                "guncelleme": simdi,
+            })
+            self.secili_not_id = yeni_id
+
+        self.txt_not_baslik.setText(baslik)
+        self.btn_not_sil.setEnabled(True)
+        self._veri_kaydet(buluta_it=True)
+        self._not_listesini_yenile()
+
+    def _not_sil(self):
+        if not self.secili_not_id:
+            return
+        cevap = QMessageBox.question(
+            self, "Notu Sil",
+            "Seçili notu kalıcı olarak silmek istiyor musunuz?",
+            QMessageBox.Yes | QMessageBox.No
+        )
+        if cevap != QMessageBox.Yes:
+            return
+        self.veri["notlar"] = [n for n in self.veri.get("notlar", []) if n.get("id") != self.secili_not_id]
+        self._veri_kaydet(buluta_it=True)
+        self._yeni_not_hazirla()
+        self._not_listesini_yenile()
 
     def _yedek_bulut_sekmesi_olustur(self):
         tab = QWidget()
@@ -900,7 +1486,7 @@ class DodniYatirimApp(QMainWindow):
         y_lay.setSpacing(10)
 
         aciklama = QLabel(
-            "Tüm işlemleriniz, banka makas ayarlarınız, sabit kurlarınız ve alarmlarınız yerel olarak "
+            "Tüm işlemleriniz, notlarınız, banka makas ayarlarınız, sabit kurlarınız ve alarmlarınız yerel olarak "
             "data/yatirim_data.json dosyasında saklanır. Düzenli yedek alabilir veya başka bir bilgisayara taşıyabilirsiniz."
         )
         aciklama.setWordWrap(True)
@@ -975,7 +1561,7 @@ class DodniYatirimApp(QMainWindow):
         sync_row.addWidget(self.btn_pull)
         b_lay.addLayout(sync_row)
 
-        self.chk_oto_esitle = QCheckBox("İşlem kaydedildiğinde otomatik olarak buluta gönder")
+        self.chk_oto_esitle = QCheckBox("İşlem veya not kaydedildiğinde otomatik olarak buluta gönder")
         self.chk_oto_esitle.setChecked(bool(self.veri.get("otomatik_esitle", False)))
         self.chk_oto_esitle.toggled.connect(self._oto_esitle_degisti)
         b_lay.addWidget(self.chk_oto_esitle)
@@ -1064,17 +1650,32 @@ class DodniYatirimApp(QMainWindow):
     def _alarmlari_kontrol_et(self):
         aktif_banka = self.cmb_aktif_banka.currentText()
         tetiklenenler = []
+        onceki = set(self.tetiklenen_alarmlar)
         for kod, alarm in self.veri.get("alarmlar", {}).items():
-            _, alis, satis, _ = self._banka_kuru_hesapla(aktif_banka, kod)
+            banka = alarm.get("banka") or aktif_banka
+            _, alis, satis, _ = self._banka_kuru_hesapla(banka, kod)
             dec = VARLIKLAR.get(kod, {}).get("ondalik", 4)
             alt = float(alarm.get("alt", 0.0))
             ust = float(alarm.get("ust", 0.0))
+            alt_anahtar = f"{kod}|{banka}|ALT|{alt}"
+            ust_anahtar = f"{kod}|{banka}|UST|{ust}"
             if alt > 0 and satis > 0 and satis <= alt:
-                tetiklenenler.append(f"• {kod} ALIM FIRSATI ({aktif_banka} Satış: {tr_fmt(satis, dec)} <= {tr_fmt(alt, dec)})")
+                if alt_anahtar not in self.tetiklenen_alarmlar:
+                    self.tetiklenen_alarmlar.add(alt_anahtar)
+                    tetiklenenler.append(f"• {kod} ALIM FIRSATI ({banka} Satış: {tr_fmt(satis, dec)} <= {tr_fmt(alt, dec)})")
+            else:
+                self.tetiklenen_alarmlar.discard(alt_anahtar)
             if ust > 0 and alis > 0 and alis >= ust:
-                tetiklenenler.append(f"• {kod} SATIŞ FIRSATI ({aktif_banka} Alış: {tr_fmt(alis, dec)} >= {tr_fmt(ust, dec)})")
+                if ust_anahtar not in self.tetiklenen_alarmlar:
+                    self.tetiklenen_alarmlar.add(ust_anahtar)
+                    tetiklenenler.append(f"• {kod} SATIŞ FIRSATI ({banka} Alış: {tr_fmt(alis, dec)} >= {tr_fmt(ust, dec)})")
+            else:
+                self.tetiklenen_alarmlar.discard(ust_anahtar)
 
+        if self.tetiklenen_alarmlar != onceki:
+            self._alarm_durum_kaydet()
         if tetiklenenler:
+            QApplication.beep()
             QMessageBox.information(self, "Hedef Kur Alarmı Tetiklendi", "\n".join(tetiklenenler))
 
     def _kur_satir_cift_tikla(self, satir, _sutun):
@@ -1099,14 +1700,17 @@ class DodniYatirimApp(QMainWindow):
 
             alt = round(dlg.spn_alt.value(), 6)
             ust = round(dlg.spn_ust.value(), 6)
+            self.tetiklenen_alarmlar = {x for x in self.tetiklenen_alarmlar if not x.startswith(f"{kod}|")}
+            self._alarm_durum_kaydet()
             if alt > 0 or ust > 0:
-                self.veri["alarmlar"][kod] = {"alt": alt, "ust": ust}
+                self.veri["alarmlar"][kod] = {"alt": alt, "ust": ust, "banka": banka}
             else:
                 self.veri["alarmlar"].pop(kod, None)
 
             self._veri_kaydet(buluta_it=True)
             self._ekrani_guncelle()
             self._varsayilan_kuru_doldur()
+            self._alarmlari_kontrol_et()
 
     def _varsayilan_kuru_doldur(self):
         banka = self.cmb_islem_banka.currentText()
@@ -1143,6 +1747,7 @@ class DodniYatirimApp(QMainWindow):
         kod = self.cmb_islem_varlik.currentData()
         miktar = self.spn_miktar.value()
         kur = self.spn_kur.value()
+        islem_not = self.txt_islem_not.text().strip()[:ISLEM_NOT_MAX]
 
         if miktar <= 0 or kur <= 0:
             QMessageBox.warning(self, "Eksik Bilgi", "Miktar ve kur 0'dan büyük olmalıdır.")
@@ -1152,9 +1757,13 @@ class DodniYatirimApp(QMainWindow):
         bsmv = ham_tutar * 0.002 if (tip == "ALIŞ" and self.chk_bsmv.isChecked()) else 0.0
         toplam = ham_tutar + bsmv if tip == "ALIŞ" else ham_tutar
 
+        secilen = self.dt_islem.date()
+        saat = datetime.now().strftime("%H:%M") if secilen == QDate.currentDate() else "12:00"
+        tarih = f"{secilen.toString('yyyy-MM-dd')} {saat}"
+
         kayit = {
             "id": str(uuid.uuid4())[:8],
-            "tarih": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "tarih": tarih,
             "tip": tip,
             "banka": banka,
             "kod": kod,
@@ -1162,20 +1771,77 @@ class DodniYatirimApp(QMainWindow):
             "kur": round(kur, 6),
             "bsmv": round(bsmv, 2),
             "toplam": round(toplam, 2),
+            "not": islem_not,
         }
+
+        if tip == "SATIŞ":
+            _, _, onceki_uyari = portfoy_hesapla(self.veri["islemler"])
+            _, _, yeni_uyari = portfoy_hesapla(self.veri["islemler"] + [kayit])
+            if len(yeni_uyari) > len(onceki_uyari):
+                QMessageBox.warning(
+                    self, "Yetersiz Varlık",
+                    f"{banka} hesabında {secilen.toString('dd.MM.yyyy')} tarihinde bu satış için yeterli {kod} yok "
+                    "(veya bu satış sonraki satışları bozuyor).\n\n" + yeni_uyari[-1]
+                )
+                return
+
         self.veri["islemler"].append(kayit)
+        self.txt_islem_not.clear()
         self._veri_kaydet(buluta_it=True)
         self._ekrani_guncelle()
 
-    def _secili_islemi_sil(self):
-        satir = self.tbl_islemler.currentRow()
-        if satir < 0:
+    def _secili_islem_id(self, satir=None):
+        if satir is None or isinstance(satir, bool):
+            satir = self.tbl_islemler.currentRow()
+        if satir is None or satir < 0:
+            return None
+        item = self.tbl_islemler.item(satir, 0)
+        return item.data(Qt.UserRole) if item else None
+
+    def _islem_bul(self, islem_id):
+        return next((i for i in self.veri["islemler"] if i.get("id") == islem_id), None)
+
+    def _islem_notu_duzenle(self, satir=None, _sutun=None):
+        isl = self._islem_bul(self._secili_islem_id(satir))
+        if not isl:
+            QMessageBox.information(self, "Seçim Gerekli", "Notunu düzenlemek için bir işlem satırı seçin.")
             return
-        idx = len(self.veri["islemler"]) - 1 - satir
-        if 0 <= idx < len(self.veri["islemler"]):
-            self.veri["islemler"].pop(idx)
+        mevcut = str(isl.get("not", ""))
+        yeni_not, ok = QInputDialog.getText(
+            self,
+            "İşlem Notunu Düzenle",
+            f"{isl['tarih']} — {isl['banka']} {isl['kod']} ({isl['tip']}) notu (maks. {ISLEM_NOT_MAX} karakter):",
+            QLineEdit.Normal,
+            mevcut
+        )
+        if ok:
+            isl["not"] = yeni_not.strip()[:ISLEM_NOT_MAX]
             self._veri_kaydet(buluta_it=True)
             self._ekrani_guncelle()
+
+    def _secili_islemi_sil(self):
+        isl = self._islem_bul(self._secili_islem_id())
+        if not isl:
+            QMessageBox.information(self, "Seçim Gerekli", "Silmek için bir işlem satırı seçin.")
+            return
+        kalan = [i for i in self.veri["islemler"] if i is not isl]
+        _, _, once = portfoy_hesapla(self.veri["islemler"])
+        _, _, sonra = portfoy_hesapla(kalan)
+        ek = ""
+        if len(sonra) > len(once):
+            ek = "\n\n⚠ DİKKAT: Bu kaydın silinmesi tutarsızlık oluşturacak:\n" + sonra[-1]
+        dec = VARLIKLAR.get(isl["kod"], {}).get("ondalik", 4)
+        cevap = QMessageBox.question(
+            self, "İşlem Silme Onayı",
+            f"{isl['tarih']} — {isl['banka']} {isl['kod']} {isl['tip']} "
+            f"{tr_fmt(isl['miktar'], 4)} x {tr_fmt(isl['kur'], dec)} TL\n\nBu işlem silinsin mi?{ek}",
+            QMessageBox.Yes | QMessageBox.No
+        )
+        if cevap != QMessageBox.Yes:
+            return
+        self.veri["islemler"] = kalan
+        self._veri_kaydet(buluta_it=True)
+        self._ekrani_guncelle()
 
     # --- Yerel Yedekleme İşlemleri ---
     def _json_yedek_al(self):
@@ -1234,6 +1900,7 @@ class DodniYatirimApp(QMainWindow):
             baz = self._varsayilan_veri()
             baz.update(yuklenen)
             self.veri = self._bankalari_birlestir(baz)
+            self._yeni_not_hazirla()
             self._veri_kaydet(buluta_it=True)
             self._banka_combobox_yenile()
             self._ekrani_guncelle()
@@ -1272,12 +1939,30 @@ class DodniYatirimApp(QMainWindow):
 
     def _bulut_islem_baslat(self, islem, payload=None, sessiz=False):
         if self.bulut_thread and self.bulut_thread.isRunning():
+            if islem in ("push", "pull"):
+                if islem == "pull" or not (self._bekleyen_bulut and self._bekleyen_bulut[0] == "pull"):
+                    onceki_sessiz = self._bekleyen_bulut[1] if self._bekleyen_bulut else True
+                    self._bekleyen_bulut = (islem, sessiz if islem == "pull" else (sessiz and onceki_sessiz))
+            else:
+                QMessageBox.information(self, "Bulut", "Devam eden bir bulut işlemi var, lütfen birkaç saniye bekleyin.")
             return
         self._bulut_sessiz = sessiz
         self.bulut_thread = BulutIslemThread(self.sb, islem, payload, self)
         self.bulut_thread.bitti.connect(self._bulut_islem_bitti)
         self.bulut_thread.hata.connect(self._bulut_islem_hatasi)
+        self.bulut_thread.finished.connect(self._bulut_thread_bitti)
         self.bulut_thread.start()
+
+    def _bulut_thread_bitti(self):
+        bekleyen = self._bekleyen_bulut
+        self._bekleyen_bulut = None
+        if not bekleyen or not self.sb.giris_yapildi_mi():
+            return
+        islem, sessiz = bekleyen
+        if islem == "pull":
+            self._buluttan_cek_baslat(sessiz=sessiz)
+        else:
+            self._bulut_gonder_baslat(sessiz=sessiz)
 
     def _bulut_giris(self):
         email = self.txt_email.text().strip()
@@ -1298,75 +1983,117 @@ class DodniYatirimApp(QMainWindow):
         })
 
     def _bulut_cikis(self):
+        self._bekleyen_bulut = None
         self.sb.cikis_yap()
         self._bulut_durum_guncelle()
 
     def _bulut_gonder_baslat(self, sessiz=False):
-        self._bulut_islem_baslat("push", {"veri": self.veri}, sessiz=sessiz)
+        payload = json.loads(json.dumps(self.veri))
+        self._bulut_islem_baslat("push", {"veri": payload}, sessiz=sessiz)
 
-    def _buluttan_cek_baslat(self):
-        self._bulut_islem_baslat("pull")
+    def _buluttan_cek_baslat(self, sessiz=False):
+        self._bulut_islem_baslat("pull", sessiz=sessiz)
 
     def _oto_esitle_degisti(self, durum):
         self.veri["otomatik_esitle"] = bool(durum)
         self._veri_kaydet()
 
     def _bulut_islem_bitti(self, islem, sonuc):
+        sessiz = getattr(self, "_bulut_sessiz", False)
         if islem == "giris":
             self.txt_sifre.clear()
             self._bulut_durum_guncelle()
-            QMessageBox.information(self, "Giriş Başarılı", f"Hoş geldiniz: {sonuc}")
+            QMessageBox.information(self, "Giriş Başarılı", f"Hoş geldiniz: {sonuc}\n\nBulut verileriniz kontrol ediliyor...")
+            self._bekleyen_bulut = ("pull", False)
         elif islem == "kayit":
             self.txt_sifre.clear()
             self._bulut_durum_guncelle()
             QMessageBox.information(self, "Kayıt Başarılı", f"Hesap oluşturuldu: {sonuc}")
+            if self.sb.giris_yapildi_mi():
+                self._bekleyen_bulut = ("pull", False)
         elif islem == "push":
             self.veri["son_bulut_esitleme"] = sonuc
             self._veri_kaydet()
             self._bulut_durum_guncelle()
-            if not getattr(self, "_bulut_sessiz", False):
+            if not sessiz:
                 QMessageBox.information(self, "Buluta Gönderildi", f"Veriler bulutla eşitlendi ({sonuc}).")
         elif islem == "pull":
-            if sonuc is None:
+            self._bulut_verisini_isle(sonuc, sessiz)
+
+    def _bulut_verisini_isle(self, kayit, sessiz):
+        bulut = kayit.get("data") if isinstance(kayit, dict) else None
+        if not isinstance(bulut, dict):
+            if not veri_bos_mu(self.veri):
+                self._bekleyen_bulut = ("push", sessiz)
+                if not sessiz:
+                    QMessageBox.information(self, "Bilgi", "Bulutta kayıtlı veri yok; bu cihazdaki veriler buluta yüklenecek.")
+            elif not sessiz:
                 QMessageBox.information(self, "Bilgi", "Bulutta henüz kayıtlı veri bulunamadı.")
-                return
-            baz = self._varsayilan_veri()
-            baz.update(sonuc)
-            baz["son_bulut_esitleme"] = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
-            self.veri = self._bankalari_birlestir(baz)
+            return
+
+        bulut_zaman = "-"
+        try:
+            dt = datetime.fromisoformat(str(kayit.get("updated_at", "")).replace("Z", "+00:00"))
+            bulut_zaman = dt.astimezone().strftime("%d.%m.%Y %H:%M")
+        except Exception:
+            pass
+
+        if veri_imzasi(bulut) == veri_imzasi(self.veri):
+            self.veri["son_bulut_esitleme"] = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
             self._veri_kaydet()
-            self._banka_combobox_yenile()
             self._bulut_durum_guncelle()
-            self._ekrani_guncelle()
-            QMessageBox.information(self, "Buluttan Çekildi", "Buluttaki güncel veriler başarıyla indirildi.")
+            if not sessiz:
+                QMessageBox.information(self, "Güncel", f"Bulut ve bu cihazdaki veriler zaten aynı (son bulut kaydı: {bulut_zaman}).")
+            return
+
+        if veri_bos_mu(bulut) and not veri_bos_mu(self.veri):
+            self._bekleyen_bulut = ("push", sessiz)
+            return
+
+        if not veri_bos_mu(self.veri):
+            cevap = QMessageBox.question(
+                self, "Bulut Verisi Farklı",
+                "Bulut hesabınızda bu cihazdakinden farklı bir portföy kaydı bulundu.\n"
+                f"Son bulut güncellemesi: {bulut_zaman}\n\n"
+                f"Bulut: {len(bulut.get('islemler') or [])} işlem, {len(bulut.get('notlar') or [])} not\n"
+                f"Bu cihaz: {len(self.veri.get('islemler') or [])} işlem, {len(self.veri.get('notlar') or [])} not\n\n"
+                "• Evet: Buluttaki verileri bu cihaza indir (bu cihazdakiler silinir)\n"
+                "• Hayır: Bu cihazdaki verileri koru ve buluta yaz",
+                QMessageBox.Yes | QMessageBox.No
+            )
+            if cevap != QMessageBox.Yes:
+                self._bekleyen_bulut = ("push", False)
+                return
+
+        baz = self._varsayilan_veri()
+        baz.update(bulut)
+        # Cihaza özgü alanlar korunur
+        for alan in CIHAZA_OZEL_ALANLAR:
+            if alan == "spot_kurlar" and not self.veri.get("spot_kurlar"):
+                continue
+            baz[alan] = self.veri.get(alan, baz.get(alan))
+        baz["son_bulut_esitleme"] = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+        self.veri = self._bankalari_birlestir(baz)
+        self._yeni_not_hazirla()
+        self._veri_kaydet()
+        self._banka_combobox_yenile()
+        self._bulut_durum_guncelle()
+        self._ekrani_guncelle()
+        QMessageBox.information(self, "Buluttan Çekildi", f"Buluttaki veriler ({bulut_zaman}) bu cihaza aktarıldı.")
 
     def _bulut_islem_hatasi(self, islem, hata_mesaji):
+        self._bulut_durum_guncelle()
         if not getattr(self, "_bulut_sessiz", False):
+            if islem == "kayit" and ("Database error" in hata_mesaji or "davet" in hata_mesaji.lower()):
+                hata_mesaji = "Davet kodu geçersiz, pasif veya kullanım limiti dolmuş."
             QMessageBox.warning(self, f"Bulut Hatası ({islem})", hata_mesaji)
+        else:
+            self.lbl_durum.setText(f"Bulut uyarısı: {hata_mesaji[:90]}")
 
     # --- Hesaplama ve Ekran Güncelleme ---
     def _pozisyonlari_hesapla(self):
-        poz = {}
-        for isl in self.veri["islemler"]:
-            anahtar = (isl["banka"], isl["kod"])
-            if anahtar not in poz:
-                poz[anahtar] = {"miktar": 0.0, "maliyet": 0.0}
-
-            p = poz[anahtar]
-            if isl["tip"] == "ALIŞ":
-                p["miktar"] += float(isl["miktar"])
-                p["maliyet"] += float(isl["toplam"])
-            elif isl["tip"] == "SATIŞ":
-                satilan = float(isl["miktar"])
-                if p["miktar"] > 0:
-                    ort = p["maliyet"] / p["miktar"]
-                    dusulecek = min(satilan, p["miktar"])
-                    p["miktar"] -= dusulecek
-                    p["maliyet"] -= dusulecek * ort
-                    if p["miktar"] <= 1e-8:
-                        p["miktar"] = 0.0
-                        p["maliyet"] = 0.0
-        return {k: v for k, v in poz.items() if v["miktar"] > 1e-6}
+        acik, _, _ = portfoy_hesapla(self.veri["islemler"])
+        return acik
 
     def _ekrani_guncelle(self):
         self.lbl_durum.setText(f"Son Güncelleme: {self.veri.get('son_guncelleme', '-')}")
@@ -1381,24 +2108,30 @@ class DodniYatirimApp(QMainWindow):
             makas_yuzde = ((satis - alis) / baz_fiyat * 100.0) if baz_fiyat > 0 else 0.0
             dec = bilgi["ondalik"]
 
-            # Durum / Alarm metni
             alarm = self.veri.get("alarmlar", {}).get(kod, {})
             alt = float(alarm.get("alt", 0.0))
             ust = float(alarm.get("ust", 0.0))
+            alarm_banka = alarm.get("banka") or aktif_banka
+            if alarm_banka != aktif_banka and (alt > 0 or ust > 0):
+                _, a_alis, a_satis, _ = self._banka_kuru_hesapla(alarm_banka, kod)
+            else:
+                a_alis, a_satis = alis, satis
             parcalar = []
             durum_renk = "#9cb6cc"
 
             if manuel_mi:
                 parcalar.append("Sabit Kur")
                 durum_renk = "#ffb700"
+            if alarm_banka != aktif_banka and (alt > 0 or ust > 0):
+                parcalar.append(f"[{alarm_banka}]")
             if alt > 0:
-                if satis > 0 and satis <= alt:
+                if a_satis > 0 and a_satis <= alt:
                     parcalar.append(f"AL <= {tr_fmt(alt, dec)}")
                     durum_renk = "#2ecc71"
                 else:
                     parcalar.append(f"Alt: {tr_fmt(alt, dec)}")
             if ust > 0:
-                if alis > 0 and alis >= ust:
+                if a_alis > 0 and a_alis >= ust:
                     parcalar.append(f"SAT >= {tr_fmt(ust, dec)}")
                     durum_renk = "#ff5c5c"
                 else:
@@ -1428,7 +2161,7 @@ class DodniYatirimApp(QMainWindow):
                 self.tbl_kurlar.setItem(r, c, item)
 
         # 2. Portföy Tablosu ve Özet Kartları
-        pozisyonlar = self._pozisyonlari_hesapla()
+        pozisyonlar, realize_haritasi, veri_uyarilari = portfoy_hesapla(self.veri["islemler"])
         self.tbl_portfoy.setRowCount(0)
 
         toplam_banka_deger = 0.0
@@ -1482,41 +2215,79 @@ class DodniYatirimApp(QMainWindow):
         self.lbl_makas_fark.setText(f"-{tr_fmt(makas_maliyeti)} TL")
         self.lbl_makas_fark.setStyleSheet("color: #ffb700;")
 
-        # 3. İşlem Geçmişi
+        toplam_realize = sum(realize_haritasi.values())
+        self.lbl_realize.setText(f"{tr_fmt(toplam_realize)} TL")
+        self.lbl_realize.setStyleSheet(f"color: {'#2ecc71' if toplam_realize >= 0 else '#ff5c5c'};")
+        self.lbl_realize.setToolTip("Satışlardan elde edilen kesinleşmiş kâr/zarar (satış kuru - ortalama maliyet)")
+        if veri_uyarilari:
+            self.lbl_durum.setText(f"Veri uyarısı: {veri_uyarilari[-1][:110]}")
+
+        # 3. İşlem Geçmişi (tarihe göre yeniden eskiye)
         self.tbl_islemler.setRowCount(0)
-        for isl in reversed(self.veri["islemler"]):
+        for isl in reversed(kronolojik(self.veri["islemler"])):
             dec = VARLIKLAR.get(isl["kod"], {}).get("ondalik", 4)
+            not_metni = str(isl.get("not", "")).strip()
+            realize = realize_haritasi.get(isl.get("id")) if isl["tip"] == "SATIŞ" else None
             r = self.tbl_islemler.rowCount()
             self.tbl_islemler.insertRow(r)
             satir = [
                 isl["tarih"], isl["tip"], isl["banka"], isl["kod"],
                 tr_fmt(isl["miktar"], 4), tr_fmt(isl["kur"], dec),
-                tr_fmt(isl["bsmv"], 2), tr_fmt(isl["toplam"], 2)
+                tr_fmt(isl["bsmv"], 2), tr_fmt(isl["toplam"], 2),
+                tr_fmt(realize, 2) if realize is not None else "-",
+                not_metni if not_metni else "-"
             ]
             for c, metin in enumerate(satir):
                 item = QTableWidgetItem(metin)
-                if c >= 4:
+                if c == 0:
+                    item.setData(Qt.UserRole, isl.get("id"))
+                if 4 <= c <= 8:
                     item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 elif c in (0, 1, 3):
                     item.setTextAlignment(Qt.AlignCenter)
+                elif c == 9:
+                    item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                    if not_metni:
+                        item.setToolTip(not_metni)
+                        item.setForeground(QColor("#eef5fc"))
+                    else:
+                        item.setForeground(QColor("#6d8499"))
                 if c == 1:
                     item.setForeground(QColor("#2ecc71" if isl["tip"] == "ALIŞ" else "#ff5c5c"))
+                if c == 8 and realize is not None:
+                    item.setForeground(QColor("#2ecc71" if realize >= 0 else "#ff5c5c"))
                 self.tbl_islemler.setItem(r, c, item)
 
+        # 4. Not Listesi
+        self._not_listesini_yenile()
+
+    def calisan_thread_var(self):
+        return any(t is not None and t.isRunning() for t in (self.kur_thread, self.bulut_thread))
+
     def closeEvent(self, event):
+        self.oto_timer.stop()
         if self.kur_thread and self.kur_thread.isRunning():
             self.kur_thread.durdur()
             self.kur_thread.wait(2000)
         if self.bulut_thread and self.bulut_thread.isRunning():
-            self.bulut_thread.wait(2000)
+            self.bulut_thread.wait(3000)
         event.accept()
 
 
 if __name__ == "__main__":
+    hata_yakalayici_kur()
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
     app.setFont(QFont("Segoe UI", 10))
-    pencere = DodniYatirimApp()
-    pencere.show()
-    sys.exit(app.exec_())
+    try:
+        pencere = DodniYatirimApp()
+        pencere.show()
+    except Exception:
+        QMessageBox.critical(None, "Başlatma Hatası", traceback.format_exc())
+        sys.exit(1)
+    kod = app.exec_()
+    if pencere.calisan_thread_var():
+        # Askıda kalan ağ isteği varsa çökmeyi önlemek için doğrudan çık (veri yazımları atomik)
+        os._exit(kod)
+    sys.exit(kod)

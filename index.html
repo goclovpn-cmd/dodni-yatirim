@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-title" content="DODNI Yatırım">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <title>DODNI // Yatırım</title>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <style>
     :root {
       --bg: #070a0e; --card: #0d141c; --card2: #121d29; --border: #1f364d;
@@ -51,7 +51,7 @@
     .grid-cards {
       display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px;
     }
-    @media (min-width: 720px) { .grid-cards { grid-template-columns: repeat(5, 1fr); } }
+    @media (min-width: 720px) { .grid-cards { grid-template-columns: repeat(6, 1fr); } }
     .card {
       background: var(--card); border: 1px solid var(--border);
       border-radius: 10px; padding: 10px 12px;
@@ -131,8 +131,9 @@
       position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%);
       background: #132536; color: #fff; border: 1px solid var(--accent);
       padding: 9px 16px; border-radius: 20px; font-size: 12px; font-weight: 600;
-      display: none; z-index: 60; white-space: nowrap;
+      display: none; z-index: 60; max-width: 92%; text-align: center;
     }
+    .disclaimer { font-size: 10.5px; color: var(--muted); line-height: 1.45; padding: 4px 2px 10px; }
   </style>
 </head>
 <body>
@@ -141,6 +142,12 @@
     <div class="top-actions">
       <span id="offlineBadge" class="offline-pill">Çevrimdışı</span>
       <button class="btn" onclick="temaDegistir()" title="Tema">Tema</button>
+      <select id="selOto" onchange="otoAyarDegisti()" title="Otomatik kur güncelleme" style="width:auto; padding:6px 4px; font-size:11px;">
+        <option value="0">Oto: Kapalı</option>
+        <option value="5">Oto: 5 dk</option>
+        <option value="15">Oto: 15 dk</option>
+        <option value="30">Oto: 30 dk</option>
+      </select>
       <button class="btn btn-primary" id="btnYenile" onclick="kurlariGuncelle()">Güncelle</button>
     </div>
   </div>
@@ -150,7 +157,8 @@
       <div class="card"><div class="card-title">Banka Bozdurma</div><div class="card-val" id="cBanka">0,00 TL</div></div>
       <div class="card"><div class="card-title">Serbest Piyasa</div><div class="card-val" id="cSpot">0,00 TL</div></div>
       <div class="card"><div class="card-title">Toplam Maliyet</div><div class="card-val" id="cMaliyet">0,00 TL</div></div>
-      <div class="card"><div class="card-title">Net Kâr / Zarar</div><div class="card-val" id="cKz">0,00 TL</div></div>
+      <div class="card"><div class="card-title">Açık Poz. K/Z</div><div class="card-val" id="cKz">0,00 TL</div></div>
+      <div class="card"><div class="card-title">Gerçekleşen K/Z</div><div class="card-val" id="cRealize">0,00 TL</div></div>
       <div class="card"><div class="card-title">Makas Farkı</div><div class="card-val amb" id="cMakas">0,00 TL</div></div>
     </div>
 
@@ -165,7 +173,8 @@
             <button class="btn" onclick="makasModalAc()">Banka Makası</button>
           </div>
         </div>
-        <div class="muted" id="lblGuncelleme">Son Güncelleme: - • Satıra dokunarak sabit kur veya hedef alarm kurun.</div>
+        <div class="muted" id="lblGuncelleme">Son Güncelleme: -</div>
+        <div class="muted" style="margin-top:4px;">* Banka kurları makas ayarına göre TAHMİNİDİR. Satıra dokunarak gerçek kuru sabitleyebilir veya seçili bankaya alarm kurabilirsiniz.</div>
       </div>
 
       <div class="panel table-wrap" style="padding:0;">
@@ -173,7 +182,7 @@
           <thead>
             <tr>
               <th>Kod</th><th>Varlık</th><th>Spot</th>
-              <th>Banka Alış</th><th>Banka Satış</th><th>Makas %</th><th>Durum</th>
+              <th>Banka Alış*</th><th>Banka Satış*</th><th>Makas %</th><th>Durum</th>
             </tr>
           </thead>
           <tbody id="tbKurlar"></tbody>
@@ -207,6 +216,10 @@
             <label class="field-lbl">Banka Kuru (TL)</label>
             <input type="number" id="inpKur" step="any" placeholder="0.0000">
           </div>
+          <div>
+            <label class="field-lbl">İşlem Tarihi</label>
+            <input type="date" id="inpTarih" style="width:100%; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px;">
+          </div>
         </div>
         <div style="margin-top:8px;">
           <label class="field-lbl">İşlem Notu (İsteğe Bağlı)</label>
@@ -238,11 +251,11 @@
         <div class="muted">İpucu: Herhangi bir işlemin <b>Not</b> hücresine dokunarak notunu düzenleyebilirsiniz.</div>
       </div>
       <div class="panel table-wrap" style="padding:0;">
-        <table style="min-width:680px;">
+        <table style="min-width:760px;">
           <thead>
             <tr>
               <th>Tarih</th><th>İşlem</th><th>Banka</th><th>Varlık</th>
-              <th>Miktar</th><th>Kur</th><th>BSMV</th><th>Toplam</th><th>Not</th><th>Sil</th>
+              <th>Miktar</th><th>Kur</th><th>BSMV</th><th>Toplam</th><th>Gerç. K/Z</th><th>Not</th><th>Sil</th>
             </tr>
           </thead>
           <tbody id="tbGecmis"></tbody>
@@ -309,7 +322,7 @@
         </div>
         <div class="row" style="margin-top:8px;">
           <button class="btn" id="btnSbPush" onclick="sbPush(false)">Buluta Gönder</button>
-          <button class="btn" id="btnSbPull" onclick="sbPull()">Buluttan Çek</button>
+          <button class="btn" id="btnSbPull" onclick="sbPull(false)">Buluttan Çek</button>
         </div>
         <label class="chk-row" style="margin-top:10px;">
           <input type="checkbox" id="chkOtoSync" onchange="otoSyncDegisti()"> İşlem veya not kaydında otomatik buluta gönder
@@ -325,6 +338,11 @@
           <input type="file" id="inpJsonYukle" accept=".json" style="display:none" onchange="jsonYedekYukle(event)">
         </div>
       </div>
+    </div>
+
+    <div class="disclaimer">
+      Yasal Uyarı: Bu uygulama yalnızca kişisel takip amacıyla geliştirilmiştir; bankalar veya Yahoo Finance ile resmi bağlantısı yoktur.
+      Spot kurlar gecikmeli/hatalı olabilir. Banka alış/satış kurları, sabitlenmedikçe makas ayarına göre hesaplanan tahmini değerlerdir. Yatırım tavsiyesi değildir.
     </div>
   </div>
 
@@ -437,6 +455,86 @@ let veri = veriYukle();
 let aktifUser = null;
 let duzenlenenKod = null;
 let duzenlenenNotId = null;
+const ALARM_DURUM_KEY = "dodni_yatirim_alarm_durum";
+const CIHAZA_OZEL_ALANLAR = ["spot_kurlar", "son_guncelleme", "son_bulut_esitleme", "otomatik_esitle"];
+let tetiklenenAlarmlar = new Set();
+try { tetiklenenAlarmlar = new Set(JSON.parse(localStorage.getItem(ALARM_DURUM_KEY) || "[]")); } catch {}
+let otoTimer = null;
+let syncMesgul = false;
+let bekleyenSync = null; // { mod: "push"|"pull", sessiz }
+
+function yeniId() {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+function kronolojik(islemler) {
+  return islemler.map((x, i) => [x, i])
+    .sort((a, b) => {
+      const ta = String(a[0].tarih || ""), tb = String(b[0].tarih || "");
+      return ta < tb ? -1 : ta > tb ? 1 : a[1] - b[1];
+    })
+    .map(p => p[0]);
+}
+
+// Tarih sıralı ağırlıklı ortalama maliyet.
+// Gerçekleşen K/Z = satış tutarı (satıştaki banka alış kuru x miktar) - ortalama maliyet x miktar
+function portfoyHesapla(islemler) {
+  const poz = {}, realize = {}, uyarilar = [];
+  for (const isl of kronolojik(islemler)) {
+    const key = `${isl.banka}|${isl.kod}`;
+    if (!poz[key]) poz[key] = { banka: isl.banka, kod: isl.kod, miktar: 0, maliyet: 0 };
+    const p = poz[key];
+    const miktar = Number(isl.miktar) || 0;
+    if (isl.tip === "ALIŞ") {
+      p.miktar += miktar;
+      p.maliyet += Number(isl.toplam) || 0;
+    } else if (isl.tip === "SATIŞ") {
+      if (p.miktar <= 1e-9) {
+        uyarilar.push(`${isl.banka} ${isl.kod} (${isl.tarih}): Elde varlık yokken satış kaydı.`);
+        realize[isl.id] = 0;
+        continue;
+      }
+      let dus = miktar;
+      if (miktar > p.miktar + 1e-9) {
+        uyarilar.push(`${isl.banka} ${isl.kod} (${isl.tarih}): Satış miktarı eldekinden (${trFmt(p.miktar, 4)}) fazla.`);
+        dus = p.miktar;
+      }
+      const ort = p.maliyet / p.miktar;
+      realize[isl.id] = Math.round((dus * (Number(isl.kur) || 0) - dus * ort) * 100) / 100;
+      p.miktar -= dus;
+      p.maliyet -= dus * ort;
+      if (p.miktar <= 1e-8) { p.miktar = 0; p.maliyet = 0; }
+    }
+  }
+  const acik = Object.values(poz).filter(p => p.miktar > 1e-6)
+    .sort((a, b) => a.banka.localeCompare(b.banka, "tr") || a.kod.localeCompare(b.kod));
+  return { acik, realize, uyarilar };
+}
+
+function veriImzasi(v) {
+  if (!v || typeof v !== "object") return null;
+  const f = x => { const n = Number(x); return isFinite(n) ? Math.round(n * 1e6) / 1e6 : 0; };
+  const r2 = x => Math.round(f(x) * 100) / 100;
+  const islemler = (v.islemler || []).filter(i => i && typeof i === "object").map(i => JSON.stringify([
+    String(i.id ?? ""), String(i.tarih ?? ""), String(i.tip ?? ""), String(i.banka ?? ""), String(i.kod ?? ""),
+    f(i.miktar), f(i.kur), r2(i.bsmv), r2(i.toplam), String(i.not ?? "")
+  ])).sort();
+  const notlar = (v.notlar || []).filter(n => n && typeof n === "object").map(n => JSON.stringify([
+    String(n.id ?? ""), String(n.baslik ?? ""), String(n.kategori ?? ""), String(n.icerik ?? ""), !!n.sabit, String(n.guncelleme ?? "")
+  ])).sort();
+  const ob = (o, fn) => Object.entries(o || {}).map(([k, x]) => JSON.stringify([String(k), ...fn(x || {})])).sort();
+  return JSON.stringify([
+    islemler, notlar,
+    ob(v.bankalar, x => [f(x.alis_makas), f(x.satis_makas)]),
+    ob(v.manuel_banka_kurlari, x => [f(x.alis), f(x.satis)]),
+    ob(v.alarmlar, x => [f(x.alt), f(x.ust), String(x.banka || "")])
+  ]);
+}
+
+function veriBosMu(v) {
+  return !((v.islemler || []).length || (v.notlar || []).length ||
+    Object.keys(v.manuel_banka_kurlari || {}).length || Object.keys(v.alarmlar || {}).length);
+}
 
 function escHtml(str) {
   return String(str ?? "")
@@ -563,30 +661,13 @@ function varsayilanKurDoldur() {
 }
 
 function pozisyonlariHesapla() {
-  const poz = {};
-  for (const isl of veri.islemler) {
-    const key = `${isl.banka}|${isl.kod}`;
-    if (!poz[key]) poz[key] = { banka: isl.banka, kod: isl.kod, miktar: 0, maliyet: 0 };
-    const p = poz[key];
-    if (isl.tip === "ALIŞ") {
-      p.miktar += Number(isl.miktar);
-      p.maliyet += Number(isl.toplam);
-    } else if (isl.tip === "SATIŞ" && p.miktar > 0) {
-      const ort = p.maliyet / p.miktar;
-      const dus = Math.min(Number(isl.miktar), p.miktar);
-      p.miktar -= dus;
-      p.maliyet -= dus * ort;
-      if (p.miktar <= 1e-8) { p.miktar = 0; p.maliyet = 0; }
-    }
-  }
-  return Object.values(poz).filter(p => p.miktar > 1e-6)
-    .sort((a, b) => a.banka.localeCompare(b.banka, "tr") || a.kod.localeCompare(b.kod));
+  return portfoyHesapla(veri.islemler).acik;
 }
 
 function ekraniGuncelle() {
   const aktifBanka = document.getElementById("selAktifBanka").value;
   document.getElementById("lblGuncelleme").textContent =
-    `Son Güncelleme: ${veri.son_guncelleme || "-"} • Satıra dokunarak sabit kur veya hedef alarm kurun.`;
+    `Son Güncelleme: ${veri.son_guncelleme || "-"}`;
 
   const tbK = document.getElementById("tbKurlar");
   tbK.innerHTML = Object.entries(VARLIKLAR).map(([kod, bilgi]) => {
@@ -595,10 +676,13 @@ function ekraniGuncelle() {
     const makasY = baz > 0 ? ((k.satis - k.alis) / baz * 100) : 0;
     const dec = bilgi.ondalik;
     const alarm = veri.alarmlar[kod] || {};
+    const aBanka = alarm.banka || aktifBanka;
+    const ak = aBanka === aktifBanka ? k : bankaKuruHesapla(aBanka, kod);
     const etiketler = [];
     if (k.manuel) etiketler.push(`<span class="badge amb">Sabit</span>`);
-    if (alarm.alt > 0) etiketler.push(`<span class="badge ${k.satis > 0 && k.satis <= alarm.alt ? 'pos' : ''}">Alt:${trFmt(alarm.alt, dec)}</span>`);
-    if (alarm.ust > 0) etiketler.push(`<span class="badge ${k.alis > 0 && k.alis >= alarm.ust ? 'neg' : ''}">Üst:${trFmt(alarm.ust, dec)}</span>`);
+    if (aBanka !== aktifBanka && (alarm.alt > 0 || alarm.ust > 0)) etiketler.push(`<span class="badge">${escHtml(aBanka)}</span>`);
+    if (alarm.alt > 0) etiketler.push(`<span class="badge ${ak.satis > 0 && ak.satis <= alarm.alt ? 'pos' : ''}">Alt:${trFmt(alarm.alt, dec)}</span>`);
+    if (alarm.ust > 0) etiketler.push(`<span class="badge ${ak.alis > 0 && ak.alis >= alarm.ust ? 'neg' : ''}">Üst:${trFmt(alarm.ust, dec)}</span>`);
     return `<tr class="clickable" onclick="kurModalAc('${kod}')">
       <td class="${bilgi.tur === 'Maden' ? 'amb' : 'acc'}" style="font-weight:700">${kod}</td>
       <td>${bilgi.ad}</td>
@@ -610,7 +694,7 @@ function ekraniGuncelle() {
     </tr>`;
   }).join("");
 
-  const pozlar = pozisyonlariHesapla();
+  const { acik: pozlar, realize: realizeMap, uyarilar: veriUyarilari } = portfoyHesapla(veri.islemler);
   let tBanka = 0, tSpot = 0, tMal = 0;
   document.getElementById("tbPortfoy").innerHTML = pozlar.length ? pozlar.map(p => {
     const k = bankaKuruHesapla(p.banka, p.kod);
@@ -643,24 +727,32 @@ function ekraniGuncelle() {
   kzEl.textContent = `${trFmt(netKz)} TL (%${trFmt(netKzY)})`;
   kzEl.className = `card-val ${netKz >= 0 ? "pos" : "neg"}`;
   document.getElementById("cMakas").textContent = `-${trFmt(makasFark)} TL`;
+  const toplamRealize = Object.values(realizeMap).reduce((s, x) => s + x, 0);
+  const rEl = document.getElementById("cRealize");
+  rEl.textContent = `${trFmt(toplamRealize)} TL`;
+  rEl.className = `card-val ${toplamRealize >= 0 ? "pos" : "neg"}`;
+  if (veriUyarilari.length) document.getElementById("lblGuncelleme").textContent += ` • Uyarı: ${veriUyarilari[veriUyarilari.length - 1]}`;
 
-  document.getElementById("tbGecmis").innerHTML = veri.islemler.length ? [...veri.islemler].reverse().map((isl, revIdx) => {
-    const gercekIdx = veri.islemler.length - 1 - revIdx;
+  const siraliGecmis = kronolojik(veri.islemler).reverse();
+  document.getElementById("tbGecmis").innerHTML = siraliGecmis.length ? siraliGecmis.map(isl => {
     const dec = VARLIKLAR[isl.kod]?.ondalik || 4;
     const notMetin = (isl.not || "").trim();
+    const idEsc = escHtml(isl.id);
+    const r = isl.tip === "SATIŞ" ? realizeMap[isl.id] : undefined;
     return `<tr>
       <td>${escHtml(isl.tarih)}</td>
       <td class="${isl.tip === 'ALIŞ' ? 'pos' : 'neg'}" style="font-weight:700">${isl.tip}</td>
       <td>${escHtml(isl.banka)}</td>
-      <td>${isl.kod}</td>
+      <td>${escHtml(isl.kod)}</td>
       <td>${trFmt(isl.miktar, 4)}</td>
       <td>${trFmt(isl.kur, dec)}</td>
       <td>${trFmt(isl.bsmv, 2)}</td>
       <td>${trFmt(isl.toplam, 2)}</td>
-      <td class="note-cell ${notMetin ? '' : 'muted'}" onclick="islemNotDuzenle(${gercekIdx})" title="Notu düzenle">${notMetin ? escHtml(notMetin) : "+ Not"}</td>
-      <td style="text-align:center"><button class="btn btn-danger" style="padding:3px 7px;" onclick="islemSil(${gercekIdx})">X</button></td>
+      <td class="${r === undefined ? '' : (r >= 0 ? 'pos' : 'neg')}">${r === undefined ? "-" : trFmt(r, 2)}</td>
+      <td class="note-cell ${notMetin ? '' : 'muted'}" onclick="islemNotDuzenle('${idEsc}')" title="Notu düzenle">${notMetin ? escHtml(notMetin) : "+ Not"}</td>
+      <td style="text-align:center"><button class="btn btn-danger" style="padding:3px 7px;" onclick="islemSil('${idEsc}')">X</button></td>
     </tr>`;
-  }).join("") : `<tr><td colspan="10" style="text-align:center; padding:18px;" class="muted">İşlem geçmişi boş.</td></tr>`;
+  }).join("") : `<tr><td colspan="11" style="text-align:center; padding:18px;" class="muted">İşlem geçmişi boş.</td></tr>`;
 
   document.getElementById("lblSonSync").textContent = `Son Bulut Eşitleme: ${veri.son_bulut_esitleme || "-"}`;
   notlariRenderEt();
@@ -805,6 +897,7 @@ async function kurlariGuncelle() {
     veriKaydet(false);
     ekraniGuncelle();
     varsayilanKurDoldur();
+    alarmKontrol();
     toast("Kurlar güncellendi");
   } catch (e) {
     toast("Kur hatası: " + e.message);
@@ -828,23 +921,38 @@ function islemKaydet() {
   const bsmv = (tip === "ALIŞ" && bsmvAktif) ? ham * 0.002 : 0;
   const toplam = tip === "ALIŞ" ? ham + bsmv : ham;
 
-  veri.islemler.push({
-    id: Math.random().toString(36).slice(2, 10),
-    tarih: simdiStr(), tip, banka, kod,
+  const simdi = simdiStr();
+  const secilenTarih = document.getElementById("inpTarih").value || simdi.slice(0, 10);
+  const tarih = secilenTarih === simdi.slice(0, 10) ? simdi : `${secilenTarih} 12:00`;
+
+  const kayit = {
+    id: yeniId(),
+    tarih, tip, banka, kod,
     miktar: Number(miktar.toFixed(6)),
     kur: Number(kur.toFixed(6)),
     bsmv: Number(bsmv.toFixed(2)),
     toplam: Number(toplam.toFixed(2)),
     not: islemNot
-  });
+  };
+
+  if (tip === "SATIŞ") {
+    const once = portfoyHesapla(veri.islemler).uyarilar;
+    const sonra = portfoyHesapla([...veri.islemler, kayit]).uyarilar;
+    if (sonra.length > once.length) {
+      alert(`${banka} hesabında bu tarihte satış için yeterli ${kod} yok (veya sonraki satışları bozuyor).\n\n${sonra[sonra.length - 1]}`);
+      return;
+    }
+  }
+
+  veri.islemler.push(kayit);
   document.getElementById("inpIslemNot").value = "";
   veriKaydet(true);
   ekraniGuncelle();
   toast(`${banka} ${kod} ${tip} kaydedildi`);
 }
 
-function islemNotDuzenle(idx) {
-  const isl = veri.islemler[idx];
+function islemNotDuzenle(id) {
+  const isl = veri.islemler.find(x => x.id === id);
   if (!isl) return;
   const mevcut = isl.not || "";
   const yeni = prompt(`${isl.tarih} — ${isl.banka} ${isl.kod} (${isl.tip}) işlem notu:`, mevcut);
@@ -855,9 +963,15 @@ function islemNotDuzenle(idx) {
   toast("İşlem notu güncellendi");
 }
 
-function islemSil(idx) {
-  if (!confirm("Bu işlem kaydını silmek istiyor musunuz?")) return;
-  veri.islemler.splice(idx, 1);
+function islemSil(id) {
+  const isl = veri.islemler.find(x => x.id === id);
+  if (!isl) return;
+  const kalan = veri.islemler.filter(x => x !== isl);
+  const once = portfoyHesapla(veri.islemler).uyarilar;
+  const sonra = portfoyHesapla(kalan).uyarilar;
+  const ek = sonra.length > once.length ? `\n\n⚠ DİKKAT: Bu kaydın silinmesi tutarsızlık oluşturacak:\n${sonra[sonra.length - 1]}` : "";
+  if (!confirm(`${isl.tarih} — ${isl.banka} ${isl.kod} ${isl.tip} ${trFmt(isl.miktar, 4)}\n\nBu işlem kaydı silinsin mi?${ek}`)) return;
+  veri.islemler = kalan;
   veriKaydet(true);
   ekraniGuncelle();
 }
@@ -889,7 +1003,9 @@ function kurModalKaydet() {
   }
   const alt = Number(document.getElementById("mAlt").value) || 0;
   const ust = Number(document.getElementById("mUst").value) || 0;
-  if (alt > 0 || ust > 0) veri.alarmlar[duzenlenenKod] = { alt, ust };
+  tetiklenenAlarmlar = new Set([...tetiklenenAlarmlar].filter(x => !x.startsWith(duzenlenenKod + "|")));
+  localStorage.setItem(ALARM_DURUM_KEY, JSON.stringify([...tetiklenenAlarmlar]));
+  if (alt > 0 || ust > 0) veri.alarmlar[duzenlenenKod] = { alt, ust, banka };
   else delete veri.alarmlar[duzenlenenKod];
 
   veriKaydet(true);
@@ -897,6 +1013,7 @@ function kurModalKaydet() {
   varsayilanKurDoldur();
   modalKapat("modalKur");
   toast("Kur ve alarm güncellendi");
+  alarmKontrol();
 }
 
 function kurModalSifirla() {
@@ -1022,7 +1139,8 @@ async function sbGiris() {
   if (error) return toast("Giriş hatası: " + error.message);
   document.getElementById("sbPass").value = "";
   await bulutDurumKontrol();
-  toast("Giriş başarılı");
+  toast("Giriş başarılı, bulut kontrol ediliyor...");
+  sbPull(false);
 }
 
 async function sbKayit() {
@@ -1030,49 +1148,155 @@ async function sbKayit() {
   const email = document.getElementById("sbEmail").value.trim();
   const password = document.getElementById("sbPass").value;
   const invite_code = document.getElementById("sbInvite").value.trim().toUpperCase();
-  const opts = invite_code ? { data: { invite_code } } : undefined;
-  const { error } = await sb.auth.signUp({ email, password, options: opts });
-  if (error) return toast("Kayıt hatası: " + error.message);
+  if (!invite_code) return toast("Yeni kayıt için davet kodu gerekli");
+  const { error } = await sb.auth.signUp({ email, password, options: { data: { invite_code } } });
+  if (error) {
+    const msg = /database error|davet|invite/i.test(error.message) ? "Davet kodu geçersiz veya limiti dolmuş" : error.message;
+    return toast("Kayıt hatası: " + msg);
+  }
   await bulutDurumKontrol();
   toast("Kayıt oluşturuldu");
+  if (aktifUser) sbPull(false);
 }
 
 async function sbCikis() {
+  bekleyenSync = null;
   await sb.auth.signOut();
   await bulutDurumKontrol();
   toast("Çıkış yapıldı");
 }
 
+function syncSiradakiniCalistir(otomatikPush) {
+  syncMesgul = false;
+  const b = bekleyenSync;
+  bekleyenSync = null;
+  if (b) return b.mod === "pull" ? sbPull(b.sessiz) : sbPush(b.sessiz);
+  if (otomatikPush) sbPush(otomatikPush.sessiz);
+}
+
 async function sbPush(sessiz = false) {
   if (!aktifUser) return;
   if (!navigator.onLine) return !sessiz && toast("Bulut için internet bağlantısı gerekli");
-  const { error } = await sb.from(SUPABASE_TABLE).upsert({
-    user_id: aktifUser.id,
-    data: veri,
-    updated_at: new Date().toISOString()
-  });
-  if (error) return !sessiz && toast("Gönderim hatası: " + error.message);
-  const s = new Date();
-  veri.son_bulut_esitleme = s.toLocaleDateString("tr-TR") + " " + s.toLocaleTimeString("tr-TR");
-  veriKaydet(false);
-  ekraniGuncelle();
-  if (!sessiz) toast("Buluta gönderildi");
+  if (syncMesgul) {
+    if (bekleyenSync?.mod !== "pull") bekleyenSync = { mod: "push", sessiz: sessiz && (bekleyenSync?.sessiz ?? true) };
+    return;
+  }
+  syncMesgul = true;
+  try {
+    const { error } = await sb.from(SUPABASE_TABLE).upsert({
+      user_id: aktifUser.id,
+      data: veri,
+      updated_at: new Date().toISOString()
+    });
+    if (error) { if (!sessiz) toast("Gönderim hatası: " + error.message); return; }
+    const s = new Date();
+    veri.son_bulut_esitleme = s.toLocaleDateString("tr-TR") + " " + s.toLocaleTimeString("tr-TR");
+    veriKaydet(false);
+    ekraniGuncelle();
+    if (!sessiz) toast("Buluta gönderildi");
+  } catch (e) {
+    if (!sessiz) toast("Gönderim hatası: " + e.message);
+  } finally {
+    syncSiradakiniCalistir(null);
+  }
 }
 
-async function sbPull() {
+async function sbPull(sessiz = false) {
   if (!aktifUser) return;
-  if (!navigator.onLine) return toast("Bulut için internet bağlantısı gerekli");
-  const { data, error } = await sb.from(SUPABASE_TABLE).select("data").eq("user_id", aktifUser.id).maybeSingle();
-  if (error) return toast("Çekme hatası: " + error.message);
-  if (!data?.data) return toast("Bulutta kayıtlı veri yok");
-  veri = bankalariBirlestir(data.data);
-  const s = new Date();
-  veri.son_bulut_esitleme = s.toLocaleDateString("tr-TR") + " " + s.toLocaleTimeString("tr-TR");
-  yeniNotFormu();
-  veriKaydet(false);
-  selectleriDoldur();
-  ekraniGuncelle();
-  toast("Buluttan eşitlendi");
+  if (!navigator.onLine) return !sessiz && toast("Bulut için internet bağlantısı gerekli");
+  if (syncMesgul) { bekleyenSync = { mod: "pull", sessiz }; return; }
+  syncMesgul = true;
+  let sonraPush = null;
+  try {
+    const { data, error } = await sb.from(SUPABASE_TABLE).select("data,updated_at").eq("user_id", aktifUser.id).maybeSingle();
+    if (error) { if (!sessiz) toast("Çekme hatası: " + error.message); return; }
+    const bulut = data?.data;
+    if (!bulut || typeof bulut !== "object") {
+      if (!veriBosMu(veri)) { sonraPush = { sessiz }; if (!sessiz) toast("Bulutta veri yok; bu cihazdaki veriler yükleniyor"); }
+      else if (!sessiz) toast("Bulutta kayıtlı veri yok");
+      return;
+    }
+    let bulutZaman = "-";
+    try { bulutZaman = new Date(data.updated_at).toLocaleString("tr-TR"); } catch {}
+
+    if (veriImzasi(bulut) === veriImzasi(veri)) {
+      if (!sessiz) toast("Bulut ve bu cihaz zaten aynı");
+      return;
+    }
+    if (veriBosMu(bulut) && !veriBosMu(veri)) { sonraPush = { sessiz: true }; return; }
+
+    if (!veriBosMu(veri)) {
+      const indir = confirm(
+        "Bulut hesabınızda bu cihazdakinden farklı bir portföy kaydı bulundu.\n" +
+        `Son bulut güncellemesi: ${bulutZaman}\n\n` +
+        `Bulut: ${(bulut.islemler || []).length} işlem, ${(bulut.notlar || []).length} not\n` +
+        `Bu cihaz: ${veri.islemler.length} işlem, ${veri.notlar.length} not\n\n` +
+        "• Tamam: Buluttaki verileri bu cihaza indir (bu cihazdakiler silinir)\n" +
+        "• İptal: Bu cihazdaki verileri koru ve buluta yaz"
+      );
+      if (!indir) { sonraPush = { sessiz: false }; return; }
+    }
+
+    const yeni = bankalariBirlestir(bulut);
+    // Cihaza özgü alanlar korunur
+    for (const alan of CIHAZA_OZEL_ALANLAR) {
+      if (alan === "spot_kurlar" && !Object.keys(veri.spot_kurlar || {}).length) continue;
+      yeni[alan] = veri[alan];
+    }
+    const s = new Date();
+    yeni.son_bulut_esitleme = s.toLocaleDateString("tr-TR") + " " + s.toLocaleTimeString("tr-TR");
+    veri = yeni;
+    yeniNotFormu();
+    veriKaydet(false);
+    selectleriDoldur();
+    ekraniGuncelle();
+    toast("Buluttaki veriler bu cihaza aktarıldı");
+  } catch (e) {
+    if (!sessiz) toast("Çekme hatası: " + e.message);
+  } finally {
+    syncSiradakiniCalistir(sonraPush);
+  }
+}
+
+function alarmKontrol() {
+  const aktifBanka = document.getElementById("selAktifBanka").value;
+  const uyarilar = [];
+  const onceki = JSON.stringify([...tetiklenenAlarmlar].sort());
+  for (const [kod, a] of Object.entries(veri.alarmlar || {})) {
+    const banka = a.banka || aktifBanka;
+    const k = bankaKuruHesapla(banka, kod);
+    const dec = VARLIKLAR[kod]?.ondalik || 4;
+    const altKey = `${kod}|${banka}|ALT|${a.alt}`;
+    const ustKey = `${kod}|${banka}|UST|${a.ust}`;
+    if (a.alt > 0 && k.satis > 0 && k.satis <= a.alt) {
+      if (!tetiklenenAlarmlar.has(altKey)) {
+        tetiklenenAlarmlar.add(altKey);
+        uyarilar.push(`• ${kod} ALIM FIRSATI (${banka} Satış: ${trFmt(k.satis, dec)} <= ${trFmt(a.alt, dec)})`);
+      }
+    } else tetiklenenAlarmlar.delete(altKey);
+    if (a.ust > 0 && k.alis > 0 && k.alis >= a.ust) {
+      if (!tetiklenenAlarmlar.has(ustKey)) {
+        tetiklenenAlarmlar.add(ustKey);
+        uyarilar.push(`• ${kod} SATIŞ FIRSATI (${banka} Alış: ${trFmt(k.alis, dec)} >= ${trFmt(a.ust, dec)})`);
+      }
+    } else tetiklenenAlarmlar.delete(ustKey);
+  }
+  if (JSON.stringify([...tetiklenenAlarmlar].sort()) !== onceki) {
+    localStorage.setItem(ALARM_DURUM_KEY, JSON.stringify([...tetiklenenAlarmlar]));
+  }
+  if (uyarilar.length) {
+    try { navigator.vibrate && navigator.vibrate(200); } catch {}
+    alert("HEDEF KUR ALARMI\n\n" + uyarilar.join("\n"));
+  }
+}
+
+function otoAyarDegisti() {
+  clearInterval(otoTimer);
+  const dk = parseInt(document.getElementById("selOto").value, 10) || 0;
+  if (dk > 0) {
+    otoTimer = setInterval(() => { if (navigator.onLine && !document.hidden) kurlariGuncelle(); }, dk * 60 * 1000);
+    toast(`Otomatik güncelleme: ${dk} dakikada bir`);
+  } else toast("Otomatik güncelleme kapalı");
 }
 
 function otoSyncDegisti() {
@@ -1092,9 +1316,10 @@ window.addEventListener("offline", () => {
 if (localStorage.getItem("dodni_yatirim_tema") === "light") document.body.classList.add("light");
 baglantiDurumuGuncelle();
 selectleriDoldur();
+document.getElementById("inpTarih").value = simdiStr().slice(0, 10);
 ekraniGuncelle();
 varsayilanKurDoldur();
-bulutDurumKontrol();
+bulutDurumKontrol().then(() => { if (aktifUser && navigator.onLine) setTimeout(() => sbPull(true), 600); });
 if (location.protocol.startsWith("http") && navigator.onLine) kurlariGuncelle();
 </script>
 <script>

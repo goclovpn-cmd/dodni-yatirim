@@ -1,6 +1,6 @@
 ; DODNI // Yatırım - Inno Setup Kurulum Scripti
 #define MyAppName "DODNI Yatirim"
-#define MyAppVersion "1.0"
+#define MyAppVersion "1.1"
 #define MyAppPublisher "goclovpn-cmd"
 #define MyAppExeName "dodni_yatirim.exe"
 #define MySourceDir "dist\dodni_yatirim"
@@ -14,7 +14,7 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 OutputDir=installer_output
-OutputBaseFilename=DODNI_Yatirim_Kurulum
+OutputBaseFilename=DODNI_Yatirim_Kurulum_v{#MyAppVersion}
 SetupIconFile=app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/ultra64
