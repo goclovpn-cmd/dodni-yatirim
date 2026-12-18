@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.dodni_yatirim.twa",
+        "sha256_cert_fingerprints": ["CA:E1:3B:F5:9F:23:76:49:F2:E2:33:30:98:62:4A:CF:A1:8E:76:37:A6:F9:E9:BA:04:13:E8:E9:94:46:A0:35"]
+      }
+    }]
