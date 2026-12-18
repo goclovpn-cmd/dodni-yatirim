@@ -22,6 +22,7 @@ Banka döviz ve kıymetli maden portföyü için masaüstü istemcisi (Python), 
 ## Kurulum ve Kullanım
 1. **Windows:** Sağ paneldeki **Releases** bölümünden en güncel `DODNI_Yatirim_Kurulum_v1.1.exe` dosyasını indirip kurun.
 2. **Web / PWA:** `https://dodni-yatirim.vercel.app` adresini açıp tarayıcı menüsünden **Uygulamayı yükle** veya **Ana Ekrana Ekle** seçeneğini kullanın.
+3. **Android (TWA / APK):** Uygulama **PWABuilder / Trusted Web Activity (TWA)** uyumludur (`icon-192.png`, `icon-512.png`, `sw.js` ve `.well-known/assetlinks.json` hazırdır). Paket adı: `app.vercel.dodni_yatirim.twa`. Doğrulama dosyası sayesinde APK kurulduğunda tarayıcı adres çubuğu olmadan tam ekran uygulama olarak açılır.
 
 ## Yasal Uyarı
 Bu uygulama yalnızca kişisel takip amacıyla geliştirilmiştir; bankalar veya Yahoo Finance ile resmi bağlantısı yoktur. Banka kurları, sabitlenmedikçe makas ayarına göre hesaplanan tahmini değerlerdir. Yatırım tavsiyesi değildir.
