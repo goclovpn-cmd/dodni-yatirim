@@ -1,6 +1,6 @@
 ; DODNI // Yatırım - Inno Setup Kurulum Scripti
 #define MyAppName "DODNI Yatirim"
-#define MyAppVersion "1.1"
+#define MyAppVersion "1.2"
 #define MyAppPublisher "goclovpn-cmd"
 #define MyAppExeName "dodni_yatirim.exe"
 #define MySourceDir "dist\dodni_yatirim"

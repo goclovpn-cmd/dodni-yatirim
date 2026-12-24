@@ -11,6 +11,11 @@ Banka döviz ve kıymetli maden portföyü için masaüstü istemcisi (Python), 
 - **Geçmiş Tarihli İşlem:** İşlemler tarih sırasına göre hesaplanır; yetersiz bakiyeyle satış engellenir.
 - **Hedef Kur Alarmları:** Seçili bankaya göre kurulur, otomatik kur güncellemesiyle (5/15/30 dk) kontrol edilir.
 
+## v1.2 Yenilikleri
+- Masaüstü tarih seçici, açılır takvim ve ay menüsünün koyu temada beyaz üstüne beyaz görünme sorunu düzeltildi
+- Masaüstüne Aydınlık / Karanlık tema geçiş butonu eklendi (cihaza özel saklanır, bulut çakışması oluşturmaz)
+- Canlı Kurlar tablosunda 12 varlığın tamamı (`XPD` dahil) varsayılan pencerede kesilmeden görünüyor
+
 ## v1.1 Yenilikleri
 - Bulut çakışmasında onay penceresi (veri kaybı önlendi), açılışta otomatik bulut kontrolü
 - İşlem tarihi seçimi, satış miktarı kontrolü, gerçekleşen K/Z kartı ve sütunu
@@ -20,7 +25,7 @@ Banka döviz ve kıymetli maden portföyü için masaüstü istemcisi (Python), 
 - Silme onayı, hata yakalayıcı, yasal uyarı ve "tahmini kur" etiketleri
 
 ## Kurulum ve Kullanım
-1. **Windows:** Sağ paneldeki **Releases** bölümünden en güncel `DODNI_Yatirim_Kurulum_v1.1.exe` dosyasını indirip kurun.
+1. **Windows:** Sağ paneldeki **Releases** bölümünden en güncel `DODNI_Yatirim_Kurulum_v1.2.exe` dosyasını indirip kurun.
 2. **Web / PWA:** `https://dodni-yatirim.vercel.app` adresini açıp tarayıcı menüsünden **Uygulamayı yükle** veya **Ana Ekrana Ekle** seçeneğini kullanın.
 3. **Android (TWA / APK):** Uygulama **PWABuilder / Trusted Web Activity (TWA)** uyumludur (`icon-192.png`, `icon-512.png`, `sw.js` ve `.well-known/assetlinks.json` hazırdır). Paket adı: `app.vercel.dodni_yatirim.twa`. Doğrulama dosyası sayesinde APK kurulduğunda tarayıcı adres çubuğu olmadan tam ekran uygulama olarak açılır.
 

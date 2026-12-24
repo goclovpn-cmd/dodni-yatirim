@@ -19,7 +19,7 @@ from PyQt5.QtWidgets import (
     QInputDialog, QDateEdit
 )
 from PyQt5.QtCore import Qt, QThread, pyqtSignal, QUrl, QDate, QTimer
-from PyQt5.QtGui import QColor, QFont, QDesktopServices
+from PyQt5.QtGui import QColor, QFont, QDesktopServices, QTextCharFormat
 
 try:
     import yfinance as yf
@@ -31,7 +31,7 @@ try:
 except ImportError:
     certifi = None
 
-APP_TITLE = "DODNI // Yatırım — Banka Döviz ve Kıymetli Madenler (v1.1)"
+APP_TITLE = "DODNI // Yatırım — Banka Döviz ve Kıymetli Madenler (v1.2)"
 
 SUPABASE_URL = "https://ezjxkyebokmapdlctsyc.supabase.co"
 SUPABASE_ANON_KEY = "sb_publishable_YzRMnKypeh5_NwJHWztyvQ_t-BCs6fe"
@@ -132,7 +132,7 @@ def _dpapi(veri, sifrele):
 
 
 # Bulut karşılaştırmasında ve indirmede cihaza özgü kabul edilen alanlar
-CIHAZA_OZEL_ALANLAR = ("spot_kurlar", "son_guncelleme", "son_bulut_esitleme", "otomatik_esitle")
+CIHAZA_OZEL_ALANLAR = ("spot_kurlar", "son_guncelleme", "son_bulut_esitleme", "otomatik_esitle", "tema")
 
 
 def veri_imzasi(veri):
@@ -227,6 +227,33 @@ ISLEM_NOT_MAX = 140
 
 TR_ALFABE = "0123456789abcçdefgğhıijklmnoöpqrsştuüvwxyz"
 TR_HARITA = {ch: idx for idx, ch in enumerate(TR_ALFABE)}
+
+TEMALAR = {
+    "dark": {
+        "bg": "#070a0e", "card": "#0d141c", "input": "#091017", "table": "#0c131a",
+        "table_alt": "#111b25", "header": "#131f2b", "tab_sel": "#162838", "hover": "#122130",
+        "btn": "#142536", "btn_hover": "#1b344a", "border": "#1f364d", "border_in": "#244059",
+        "grid": "#1c3144", "sel_bg": "#173a54", "sel_fg": "#ffffff",
+        "text": "#eef5fc", "strong": "#ffffff", "muted": "#9cb6cc", "muted2": "#6d8499",
+        "accent": "#38dcff", "accent_b": "#00d2ff", "amber": "#ffb700",
+        "green": "#2ecc71", "red": "#ff5c5c",
+        "pri_bg": "#00668a", "pri_hover": "#007ca8", "pri_fg": "#ffffff",
+        "dng_bg": "#3a171c", "dng_hover": "#541f27", "dng_fg": "#ff8080",
+        "cal_nav": "#132232", "cal_out": "#4b6277", "cal_weekend": "#ff7b7b",
+    },
+    "light": {
+        "bg": "#eef2f6", "card": "#ffffff", "input": "#f8fafc", "table": "#ffffff",
+        "table_alt": "#f1f5f9", "header": "#e2e8f0", "tab_sel": "#ffffff", "hover": "#e2e8f0",
+        "btn": "#e2e8f0", "btn_hover": "#cbd5e1", "border": "#cbd5e1", "border_in": "#94a3b8",
+        "grid": "#e2e8f0", "sel_bg": "#dbeafe", "sel_fg": "#0f172a",
+        "text": "#0f172a", "strong": "#0f172a", "muted": "#475569", "muted2": "#64748b",
+        "accent": "#0369a1", "accent_b": "#0284c7", "amber": "#b45309",
+        "green": "#15803d", "red": "#dc2626",
+        "pri_bg": "#0f4c81", "pri_hover": "#0a365c", "pri_fg": "#ffffff",
+        "dng_bg": "#fee2e2", "dng_hover": "#fecaca", "dng_fg": "#b91c1c",
+        "cal_nav": "#0f4c81", "cal_out": "#94a3b8", "cal_weekend": "#dc2626",
+    },
+}
 
 
 def tr_sirala_anahtar(metin):
@@ -675,7 +702,7 @@ class KurVeAlarmDialog(QDialog):
         lay.setSpacing(12)
 
         bilgi = QLabel(f"<b>{banka_adi}</b> | <b>{kod} - {varlik_ad}</b>   (Spot: {tr_fmt(spot, dec)} TL)")
-        bilgi.setStyleSheet("color: #ffb700;")
+        bilgi.setObjectName("DialogBaslik")
         lay.addWidget(bilgi)
 
         # Bölüm 1: Sabit Banka Kuru
@@ -750,8 +777,8 @@ class DodniYatirimApp(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(APP_TITLE)
-        self.resize(1340, 820)
-        self.setMinimumSize(1140, 720)
+        self.resize(1340, 860)
+        self.setMinimumSize(1140, 740)
         self.kur_thread = None
         self.bulut_thread = None
         self.secili_not_id = None
@@ -762,8 +789,8 @@ class DodniYatirimApp(QMainWindow):
         eski_veriyi_tasi()
         self.sb = SupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY, SESSION_FILE)
         self.veri = self._veri_yukle()
-        self._stil_uygula()
         self._arayuz_kur()
+        self._stil_uygula()
         self._bulut_durum_guncelle()
         self._ekrani_guncelle()
 
@@ -802,6 +829,7 @@ class DodniYatirimApp(QMainWindow):
             "son_guncelleme": "-",
             "son_bulut_esitleme": "-",
             "otomatik_esitle": False,
+            "tema": "dark",
         }
 
     def _veri_yukle(self):
@@ -843,164 +871,276 @@ class DodniYatirimApp(QMainWindow):
         if buluta_it and self.veri.get("otomatik_esitle") and self.sb.giris_yapildi_mi():
             self._bulut_gonder_baslat(sessiz=True)
 
+    def _tema_adi(self):
+        t = str(self.veri.get("tema", "dark")).lower()
+        return t if t in TEMALAR else "dark"
+
+    def _renk(self):
+        return TEMALAR[self._tema_adi()]
+
+    def _tema_degistir(self):
+        self.veri["tema"] = "light" if self._tema_adi() == "dark" else "dark"
+        self._veri_kaydet(buluta_it=False)
+        self._stil_uygula()
+        self._bulut_durum_guncelle()
+        self._ekrani_guncelle()
+
     def _stil_uygula(self):
-        self.setStyleSheet("""
-            QMainWindow, QDialog {
-                background-color: #070a0e;
-                color: #eef5fc;
-            }
-            QWidget {
-                color: #eef5fc;
-            }
-            QLabel, QCheckBox {
+        c = self._renk()
+        self.setStyleSheet(f"""
+            QMainWindow, QDialog {{
+                background-color: {c['bg']};
+                color: {c['text']};
+            }}
+            QWidget {{
+                color: {c['text']};
+            }}
+            QLabel, QCheckBox {{
                 background-color: transparent;
-            }
-            QCheckBox {
+            }}
+            QLabel#Baslik, QLabel#DialogBaslik {{
+                color: {c['amber']};
+            }}
+            QLabel#Soluk {{
+                color: {c['muted']};
+            }}
+            QLabel#KartDeger {{
+                color: {c['strong']};
+            }}
+            QLabel#Uyari {{
+                color: {c['muted2']};
+                font-size: 11px;
+            }}
+            QCheckBox {{
                 spacing: 6px;
-            }
-            QCheckBox::indicator {
+            }}
+            QCheckBox::indicator {{
                 width: 16px;
                 height: 16px;
                 border-radius: 3px;
-                border: 1px solid #2b4c69;
-                background-color: #070a0e;
-            }
-            QCheckBox::indicator:checked {
-                background-color: #0095cc;
-                border-color: #00d2ff;
-            }
-            QGroupBox {
-                background-color: #0d141c;
-                border: 1px solid #1f364d;
+                border: 1px solid {c['border_in']};
+                background-color: {c['input']};
+            }}
+            QCheckBox::indicator:checked {{
+                background-color: {c['pri_bg']};
+                border-color: {c['accent_b']};
+            }}
+            QGroupBox {{
+                background-color: {c['card']};
+                border: 1px solid {c['border']};
                 border-radius: 8px;
                 margin-top: 12px;
                 padding: 14px 12px 12px 12px;
                 font-weight: bold;
-                color: #38dcff;
-            }
-            QGroupBox::title {
+                color: {c['accent']};
+            }}
+            QGroupBox::title {{
                 subcontrol-origin: margin;
                 left: 12px;
                 padding: 0 6px;
-            }
-            QFrame#Kart {
-                background-color: #0d141c;
-                border: 1px solid #1f364d;
+            }}
+            QFrame#Kart {{
+                background-color: {c['card']};
+                border: 1px solid {c['border']};
                 border-radius: 8px;
                 padding: 8px 10px;
-            }
-            QPushButton {
-                background-color: #142536;
-                border: 1px solid #244059;
+            }}
+            QPushButton {{
+                background-color: {c['btn']};
+                border: 1px solid {c['border_in']};
                 border-radius: 6px;
                 padding: 7px 14px;
                 min-height: 20px;
-                color: #eef5fc;
-            }
-            QPushButton:hover {
-                border-color: #00d2ff;
-                background-color: #1b344a;
-            }
-            QPushButton#AnaButon {
-                background-color: #00668a;
-                border-color: #00d2ff;
-                color: #ffffff;
-            }
-            QPushButton#AnaButon:hover {
-                background-color: #007ca8;
-            }
-            QPushButton#TehlikeButon {
-                background-color: #3a171c;
-                border-color: #ff5c5c;
-                color: #ff8080;
-            }
-            QPushButton#TehlikeButon:hover {
-                background-color: #541f27;
-                color: #ffffff;
-            }
-            QComboBox, QDoubleSpinBox, QLineEdit, QTextEdit {
-                background-color: #091017;
-                border: 1px solid #244059;
+                color: {c['text']};
+            }}
+            QPushButton:hover {{
+                border-color: {c['accent_b']};
+                background-color: {c['btn_hover']};
+            }}
+            QPushButton:disabled {{
+                color: {c['muted2']};
+                border-color: {c['border']};
+            }}
+            QPushButton#AnaButon {{
+                background-color: {c['pri_bg']};
+                border-color: {c['accent_b']};
+                color: {c['pri_fg']};
+            }}
+            QPushButton#AnaButon:hover {{
+                background-color: {c['pri_hover']};
+            }}
+            QPushButton#TehlikeButon {{
+                background-color: {c['dng_bg']};
+                border-color: {c['red']};
+                color: {c['dng_fg']};
+            }}
+            QPushButton#TehlikeButon:hover {{
+                background-color: {c['dng_hover']};
+                color: {c['strong']};
+            }}
+            QComboBox, QDoubleSpinBox, QLineEdit, QTextEdit, QDateEdit {{
+                background-color: {c['input']};
+                border: 1px solid {c['border_in']};
                 border-radius: 5px;
                 padding: 5px 9px;
-                color: #ffffff;
-            }
-            QComboBox, QDoubleSpinBox, QLineEdit {
+                color: {c['strong']};
+            }}
+            QComboBox, QDoubleSpinBox, QLineEdit, QDateEdit {{
                 min-height: 22px;
-            }
-            QComboBox:hover, QDoubleSpinBox:hover, QLineEdit:hover, QTextEdit:hover, QTextEdit:focus {
-                border-color: #00d2ff;
-            }
-            QListWidget {
-                background-color: #091017;
-                border: 1px solid #1f364d;
+            }}
+            QComboBox:hover, QDoubleSpinBox:hover, QLineEdit:hover, QTextEdit:hover, QTextEdit:focus, QDateEdit:hover, QDateEdit:focus {{
+                border-color: {c['accent_b']};
+            }}
+            QMenu {{
+                background-color: {c['card']};
+                color: {c['text']};
+                border: 1px solid {c['accent_b']};
+                padding: 4px;
+            }}
+            QMenu::item {{
+                padding: 5px 18px;
+                border-radius: 4px;
+            }}
+            QMenu::item:selected {{
+                background-color: {c['sel_bg']};
+                color: {c['sel_fg']};
+            }}
+            QCalendarWidget QWidget {{
+                background-color: {c['card']};
+                color: {c['text']};
+                alternate-background-color: {c['header']};
+            }}
+            QCalendarWidget QWidget#qt_calendar_navigationbar {{
+                background-color: {c['cal_nav']};
+                padding: 4px;
+            }}
+            QCalendarWidget QToolButton {{
+                color: #ffffff;
+                background-color: transparent;
+                border: none;
+                border-radius: 4px;
+                padding: 4px 8px;
+                font-weight: bold;
+            }}
+            QCalendarWidget QToolButton:hover {{
+                background-color: rgba(255, 255, 255, 0.16);
+            }}
+            QCalendarWidget QToolButton::menu-indicator {{
+                subcontrol-position: right center;
+                subcontrol-origin: padding;
+                right: 2px;
+            }}
+            QCalendarWidget QSpinBox {{
+                background-color: {c['input']};
+                color: {c['strong']};
+                border: 1px solid {c['border_in']};
+                border-radius: 4px;
+                padding: 2px 6px;
+            }}
+            QCalendarWidget QAbstractItemView:enabled {{
+                background-color: {c['table']};
+                color: {c['text']};
+                selection-background-color: {c['pri_bg']};
+                selection-color: #ffffff;
+                outline: 0;
+            }}
+            QCalendarWidget QAbstractItemView:disabled {{
+                color: {c['cal_out']};
+            }}
+            QListWidget {{
+                background-color: {c['input']};
+                border: 1px solid {c['border']};
                 border-radius: 6px;
                 padding: 4px;
-                color: #eef5fc;
+                color: {c['text']};
                 outline: 0;
-            }
-            QListWidget::item {
+            }}
+            QListWidget::item {{
                 padding: 8px 10px;
-                border-bottom: 1px solid #152534;
+                border-bottom: 1px solid {c['grid']};
                 border-radius: 4px;
-            }
-            QListWidget::item:hover {
-                background-color: #122130;
-            }
-            QListWidget::item:selected {
-                background-color: #173a54;
-                color: #ffffff;
-                border: 1px solid #00d2ff;
-            }
-            QComboBox QAbstractItemView {
-                background-color: #0d141c;
-                color: #eef5fc;
-                border: 1px solid #00d2ff;
-                selection-background-color: #173a54;
-                selection-color: #ffffff;
+            }}
+            QListWidget::item:hover {{
+                background-color: {c['hover']};
+            }}
+            QListWidget::item:selected {{
+                background-color: {c['sel_bg']};
+                color: {c['sel_fg']};
+                border: 1px solid {c['accent_b']};
+            }}
+            QComboBox QAbstractItemView {{
+                background-color: {c['card']};
+                color: {c['text']};
+                border: 1px solid {c['accent_b']};
+                selection-background-color: {c['sel_bg']};
+                selection-color: {c['sel_fg']};
                 padding: 4px;
                 outline: 0;
-            }
-            QTableWidget {
-                background-color: #0c131a;
-                alternate-background-color: #111b25;
-                gridline-color: #1c3144;
-                border: 1px solid #1f364d;
-                selection-background-color: #183a54;
-                selection-color: #ffffff;
-            }
-            QHeaderView::section {
-                background-color: #131f2b;
-                color: #38dcff;
+            }}
+            QTableWidget {{
+                background-color: {c['table']};
+                alternate-background-color: {c['table_alt']};
+                gridline-color: {c['grid']};
+                border: 1px solid {c['border']};
+                color: {c['text']};
+                selection-background-color: {c['sel_bg']};
+                selection-color: {c['sel_fg']};
+            }}
+            QHeaderView::section {{
+                background-color: {c['header']};
+                color: {c['accent']};
                 padding: 6px 4px;
-                border: 1px solid #1f364d;
+                border: 1px solid {c['border']};
                 font-weight: bold;
-            }
-            QTabWidget::pane {
-                border: 1px solid #1f364d;
-                background-color: #0c131a;
+            }}
+            QTabWidget::pane {{
+                border: 1px solid {c['border']};
+                background-color: {c['table']};
                 top: -1px;
-            }
-            QTabBar::tab {
-                background: #0d141c;
-                color: #9cb6cc;
+            }}
+            QTabBar::tab {{
+                background: {c['card']};
+                color: {c['muted']};
                 padding: 8px 18px;
                 margin-right: 4px;
-                border: 1px solid #1f364d;
+                border: 1px solid {c['border']};
                 border-bottom: none;
                 border-top-left-radius: 6px;
                 border-top-right-radius: 6px;
-            }
-            QTabBar::tab:hover {
-                color: #ffffff;
-                background: #142230;
-            }
-            QTabBar::tab:selected {
-                background: #162838;
-                color: #ffb700;
-                border-color: #2c4e6e;
-            }
+            }}
+            QTabBar::tab:hover {{
+                color: {c['strong']};
+                background: {c['hover']};
+            }}
+            QTabBar::tab:selected {{
+                background: {c['tab_sel']};
+                color: {c['amber']};
+                border-color: {c['border_in']};
+            }}
         """)
+
+        if hasattr(self, "btn_tema"):
+            self.btn_tema.setText("☀ Aydınlık" if self._tema_adi() == "dark" else "☾ Karanlık")
+
+        if hasattr(self, "dt_islem") and self.dt_islem.calendarWidget() is not None:
+            cal = self.dt_islem.calendarWidget()
+            header_fmt = QTextCharFormat()
+            header_fmt.setBackground(QColor(c["header"]))
+            header_fmt.setForeground(QColor(c["accent"]))
+            fnt = QFont()
+            fnt.setBold(True)
+            header_fmt.setFont(fnt)
+            cal.setHeaderTextFormat(header_fmt)
+
+            weekday_fmt = QTextCharFormat()
+            weekday_fmt.setForeground(QColor(c["text"]))
+            for gun in (Qt.Monday, Qt.Tuesday, Qt.Wednesday, Qt.Thursday, Qt.Friday):
+                cal.setWeekdayTextFormat(gun, weekday_fmt)
+
+            weekend_fmt = QTextCharFormat()
+            weekend_fmt.setForeground(QColor(c["cal_weekend"]))
+            for gun in (Qt.Saturday, Qt.Sunday):
+                cal.setWeekdayTextFormat(gun, weekend_fmt)
 
     def _arayuz_kur(self):
         merkez = QWidget()
@@ -1012,14 +1152,14 @@ class DodniYatirimApp(QMainWindow):
         # Üst Başlık ve Kontroller
         ust = QHBoxLayout()
         ust.setSpacing(10)
-        baslik = QLabel("DODNI // YATIRIM  |  Banka Döviz ve Kıymetli Madenler")
+        baslik = QLabel("DODNI // YATIRIM")
         baslik.setFont(QFont("Segoe UI", 12, QFont.Bold))
-        baslik.setStyleSheet("color: #ffb700;")
+        baslik.setObjectName("Baslik")
         ust.addWidget(baslik)
         ust.addStretch()
 
         self.lbl_durum = QLabel("Son Güncelleme: -")
-        self.lbl_durum.setStyleSheet("color: #9cb6cc;")
+        self.lbl_durum.setObjectName("Soluk")
         ust.addWidget(self.lbl_durum)
 
         ust.addWidget(QLabel("İzlenen Banka:"))
@@ -1044,6 +1184,11 @@ class DodniYatirimApp(QMainWindow):
         self.cmb_oto.setToolTip("Kurları ve alarmları belirli aralıklarla otomatik günceller")
         self.cmb_oto.currentIndexChanged.connect(self._oto_ayar_degisti)
         ust.addWidget(self.cmb_oto)
+
+        self.btn_tema = QPushButton("☀ Aydınlık")
+        self.btn_tema.setToolTip("Aydınlık / Karanlık tema arasında geçiş yap")
+        self.btn_tema.clicked.connect(self._tema_degistir)
+        ust.addWidget(self.btn_tema)
 
         ana.addLayout(ust)
 
@@ -1105,6 +1250,7 @@ class DodniYatirimApp(QMainWindow):
         self.dt_islem = QDateEdit(QDate.currentDate())
         self.dt_islem.setCalendarPopup(True)
         self.dt_islem.setDisplayFormat("dd.MM.yyyy")
+        self.dt_islem.setMinimumWidth(125)
         self.dt_islem.setMaximumDate(QDate.currentDate().addDays(1))
         self.dt_islem.setToolTip("İşlem tarihi (geçmiş tarihli işlem girebilirsiniz)")
 
@@ -1118,7 +1264,7 @@ class DodniYatirimApp(QMainWindow):
         islem_satir2.setSpacing(9)
 
         lbl_not = QLabel("İşlem Notu:")
-        lbl_not.setStyleSheet("color: #9cb6cc;")
+        lbl_not.setObjectName("Soluk")
         self.txt_islem_not = QLineEdit()
         self.txt_islem_not.setMaxLength(ISLEM_NOT_MAX)
         self.txt_islem_not.setPlaceholderText("İsteğe bağlı tek satırlık not (örn. Maaş günü kademeli alım, hedef bozdurma)...")
@@ -1155,7 +1301,7 @@ class DodniYatirimApp(QMainWindow):
             "Banka kurları makas ayarına göre TAHMİNİDİR. Gerçek kuru sabitlemek veya hedef alarm kurmak için "
             "satıra çift tıklayın (alarm, o an seçili bankaya göre kurulur)."
         )
-        ipucu.setStyleSheet("color: #9cb6cc;")
+        ipucu.setObjectName("Soluk")
         ipucu.setWordWrap(True)
         k_lay.addWidget(ipucu)
 
@@ -1183,7 +1329,7 @@ class DodniYatirimApp(QMainWindow):
         g_lay.setSpacing(6)
 
         gecmis_ipucu = QLabel("İpucu: Bir işlem satırına çift tıklayarak veya 'Notu Düzenle' butonuna basarak işlem notunu güncelleyebilirsiniz.")
-        gecmis_ipucu.setStyleSheet("color: #9cb6cc;")
+        gecmis_ipucu.setObjectName("Soluk")
         g_lay.addWidget(gecmis_ipucu)
 
         self.tbl_islemler = self._tablo_olustur([
@@ -1217,7 +1363,7 @@ class DodniYatirimApp(QMainWindow):
 
         lbl_uyari = QLabel(YASAL_UYARI)
         lbl_uyari.setWordWrap(True)
-        lbl_uyari.setStyleSheet("color: #6d8499; font-size: 11px;")
+        lbl_uyari.setObjectName("Uyari")
         ana.addWidget(lbl_uyari)
 
     def _oto_ayar_degisti(self, idx):
@@ -1295,7 +1441,7 @@ class DodniYatirimApp(QMainWindow):
         alt_row.setSpacing(8)
 
         self.lbl_not_bilgi = QLabel(f"Yeni not  |  0 / {NOT_MAX_KARAKTER} karakter")
-        self.lbl_not_bilgi.setStyleSheet("color: #9cb6cc;")
+        self.lbl_not_bilgi.setObjectName("Soluk")
 
         self.btn_not_sil = QPushButton("Notu Sil")
         self.btn_not_sil.setObjectName("TehlikeButon")
@@ -1353,7 +1499,7 @@ class DodniYatirimApp(QMainWindow):
             item = QListWidgetItem(metin)
             item.setData(Qt.UserRole, n.get("id"))
             if n.get("sabit"):
-                item.setForeground(QColor("#ffb700"))
+                item.setForeground(QColor(self._renk()["amber"]))
             self.lst_notlar.addItem(item)
             if n.get("id") == self.secili_not_id:
                 secilecek_satir = self.lst_notlar.count() - 1
@@ -1406,7 +1552,8 @@ class DodniYatirimApp(QMainWindow):
             if bulunan:
                 durum = f"Son güncelleme: {bulunan.get('guncelleme', '-')}"
         self.lbl_not_bilgi.setText(f"{durum}  |  {uzunluk} / {NOT_MAX_KARAKTER} karakter")
-        self.lbl_not_bilgi.setStyleSheet("color: #ff5c5c;" if uzunluk > NOT_MAX_KARAKTER else "color: #9cb6cc;")
+        c = self._renk()
+        self.lbl_not_bilgi.setStyleSheet(f"color: {c['red']};" if uzunluk > NOT_MAX_KARAKTER else f"color: {c['muted']};")
 
     def _not_kaydet(self):
         baslik = self.txt_not_baslik.text().strip()
@@ -1490,7 +1637,7 @@ class DodniYatirimApp(QMainWindow):
             "data/yatirim_data.json dosyasında saklanır. Düzenli yedek alabilir veya başka bir bilgisayara taşıyabilirsiniz."
         )
         aciklama.setWordWrap(True)
-        aciklama.setStyleSheet("color: #9cb6cc;")
+        aciklama.setObjectName("Soluk")
         y_lay.addWidget(aciklama)
 
         btn_json = QPushButton("JSON Yedek Al (.json)")
@@ -1567,7 +1714,7 @@ class DodniYatirimApp(QMainWindow):
         b_lay.addWidget(self.chk_oto_esitle)
 
         self.lbl_son_sync = QLabel(f"Son Bulut Eşitleme: {self.veri.get('son_bulut_esitleme', '-')}")
-        self.lbl_son_sync.setStyleSheet("color: #9cb6cc;")
+        self.lbl_son_sync.setObjectName("Soluk")
         b_lay.addWidget(self.lbl_son_sync)
         b_lay.addStretch()
 
@@ -1584,12 +1731,12 @@ class DodniYatirimApp(QMainWindow):
 
         b = QLabel(baslik_metni)
         b.setFont(QFont("Segoe UI", 8, QFont.Bold))
-        b.setStyleSheet("color: #9cb6cc;")
+        b.setObjectName("Soluk")
         b.setWordWrap(True)
 
         d = QLabel("0,00 TL")
         d.setFont(QFont("Segoe UI", 13, QFont.Bold))
-        d.setStyleSheet("color: #ffffff;")
+        d.setObjectName("KartDeger")
 
         v.addWidget(b)
         v.addWidget(d)
@@ -1606,7 +1753,7 @@ class DodniYatirimApp(QMainWindow):
         t.horizontalHeader().setDefaultAlignment(Qt.AlignCenter)
         t.horizontalHeader().setMinimumHeight(44)
         t.verticalHeader().setVisible(False)
-        t.verticalHeader().setDefaultSectionSize(34)
+        t.verticalHeader().setDefaultSectionSize(30)
         return t
 
     def _banka_kuru_hesapla(self, banka_adi, kod):
@@ -1917,18 +2064,19 @@ class DodniYatirimApp(QMainWindow):
         hazir = self.sb.yapilandirildi_mi()
         girisli = self.sb.giris_yapildi_mi()
 
+        c = self._renk()
         if not hazir:
             self.lbl_bulut_durum.setText(
                 "Durum: Supabase anahtarları henüz girilmedi. 2. Supabase projenizi oluşturup "
                 "dodni_yatirim.py üst kısmındaki SUPABASE_URL ve SUPABASE_ANON_KEY satırlarını doldurun."
             )
-            self.lbl_bulut_durum.setStyleSheet("color: #ffb700;")
+            self.lbl_bulut_durum.setStyleSheet(f"color: {c['amber']};")
         elif girisli:
             self.lbl_bulut_durum.setText(f"Bağlı Hesap: {self.sb.session.get('email', '-')}")
-            self.lbl_bulut_durum.setStyleSheet("color: #2ecc71; font-weight: bold;")
+            self.lbl_bulut_durum.setStyleSheet(f"color: {c['green']}; font-weight: bold;")
         else:
             self.lbl_bulut_durum.setText("Durum: Supabase hazır — giriş yapılmadı (çevrimdışı mod).")
-            self.lbl_bulut_durum.setStyleSheet("color: #9cb6cc;")
+            self.lbl_bulut_durum.setStyleSheet(f"color: {c['muted']};")
 
         self.btn_giris.setEnabled(hazir and not girisli)
         self.btn_kayit.setEnabled(hazir and not girisli)
@@ -2096,6 +2244,7 @@ class DodniYatirimApp(QMainWindow):
         return acik
 
     def _ekrani_guncelle(self):
+        tema_c = self._renk()
         self.lbl_durum.setText(f"Son Güncelleme: {self.veri.get('son_guncelleme', '-')}")
         aktif_banka = self.cmb_aktif_banka.currentText()
 
@@ -2117,23 +2266,23 @@ class DodniYatirimApp(QMainWindow):
             else:
                 a_alis, a_satis = alis, satis
             parcalar = []
-            durum_renk = "#9cb6cc"
+            durum_renk = tema_c["muted"]
 
             if manuel_mi:
                 parcalar.append("Sabit Kur")
-                durum_renk = "#ffb700"
+                durum_renk = tema_c["amber"]
             if alarm_banka != aktif_banka and (alt > 0 or ust > 0):
                 parcalar.append(f"[{alarm_banka}]")
             if alt > 0:
                 if a_satis > 0 and a_satis <= alt:
                     parcalar.append(f"AL <= {tr_fmt(alt, dec)}")
-                    durum_renk = "#2ecc71"
+                    durum_renk = tema_c["green"]
                 else:
                     parcalar.append(f"Alt: {tr_fmt(alt, dec)}")
             if ust > 0:
                 if a_alis > 0 and a_alis >= ust:
                     parcalar.append(f"SAT >= {tr_fmt(ust, dec)}")
-                    durum_renk = "#ff5c5c"
+                    durum_renk = tema_c["red"]
                 else:
                     parcalar.append(f"Üst: {tr_fmt(ust, dec)}")
 
@@ -2153,9 +2302,9 @@ class DodniYatirimApp(QMainWindow):
                 elif c in (0, 2, 8):
                     item.setTextAlignment(Qt.AlignCenter)
                 if c == 0:
-                    item.setForeground(QColor("#ffb700" if bilgi["tur"] == "Maden" else "#38dcff"))
+                    item.setForeground(QColor(tema_c["amber"] if bilgi["tur"] == "Maden" else tema_c["accent"]))
                 elif c in (4, 5) and manuel_mi:
-                    item.setForeground(QColor("#ffb700"))
+                    item.setForeground(QColor(tema_c["amber"]))
                 elif c == 8:
                     item.setForeground(QColor(durum_renk))
                 self.tbl_kurlar.setItem(r, c, item)
@@ -2198,9 +2347,9 @@ class DodniYatirimApp(QMainWindow):
                     item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 elif c == 1:
                     item.setTextAlignment(Qt.AlignCenter)
-                    item.setForeground(QColor("#ffb700" if VARLIKLAR.get(kod, {}).get("tur") == "Maden" else "#38dcff"))
+                    item.setForeground(QColor(tema_c["amber"] if VARLIKLAR.get(kod, {}).get("tur") == "Maden" else tema_c["accent"]))
                 if c in (7, 8):
-                    item.setForeground(QColor("#2ecc71" if kz_tl >= 0 else "#ff5c5c"))
+                    item.setForeground(QColor(tema_c["green"] if kz_tl >= 0 else tema_c["red"]))
                 self.tbl_portfoy.setItem(r, c, item)
 
         net_kz = toplam_banka_deger - toplam_maliyet
@@ -2211,13 +2360,13 @@ class DodniYatirimApp(QMainWindow):
         self.lbl_toplam_spot.setText(f"{tr_fmt(toplam_spot_deger)} TL")
         self.lbl_toplam_maliyet.setText(f"{tr_fmt(toplam_maliyet)} TL")
         self.lbl_net_kz.setText(f"{tr_fmt(net_kz)} TL (%{tr_fmt(net_kz_yuzde)})")
-        self.lbl_net_kz.setStyleSheet(f"color: {'#2ecc71' if net_kz >= 0 else '#ff5c5c'};")
+        self.lbl_net_kz.setStyleSheet(f"color: {tema_c['green'] if net_kz >= 0 else tema_c['red']};")
         self.lbl_makas_fark.setText(f"-{tr_fmt(makas_maliyeti)} TL")
-        self.lbl_makas_fark.setStyleSheet("color: #ffb700;")
+        self.lbl_makas_fark.setStyleSheet(f"color: {tema_c['amber']};")
 
         toplam_realize = sum(realize_haritasi.values())
         self.lbl_realize.setText(f"{tr_fmt(toplam_realize)} TL")
-        self.lbl_realize.setStyleSheet(f"color: {'#2ecc71' if toplam_realize >= 0 else '#ff5c5c'};")
+        self.lbl_realize.setStyleSheet(f"color: {tema_c['green'] if toplam_realize >= 0 else tema_c['red']};")
         self.lbl_realize.setToolTip("Satışlardan elde edilen kesinleşmiş kâr/zarar (satış kuru - ortalama maliyet)")
         if veri_uyarilari:
             self.lbl_durum.setText(f"Veri uyarısı: {veri_uyarilari[-1][:110]}")
@@ -2249,13 +2398,13 @@ class DodniYatirimApp(QMainWindow):
                     item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
                     if not_metni:
                         item.setToolTip(not_metni)
-                        item.setForeground(QColor("#eef5fc"))
+                        item.setForeground(QColor(tema_c["text"]))
                     else:
-                        item.setForeground(QColor("#6d8499"))
+                        item.setForeground(QColor(tema_c["muted2"]))
                 if c == 1:
-                    item.setForeground(QColor("#2ecc71" if isl["tip"] == "ALIŞ" else "#ff5c5c"))
+                    item.setForeground(QColor(tema_c["green"] if isl["tip"] == "ALIŞ" else tema_c["red"]))
                 if c == 8 and realize is not None:
-                    item.setForeground(QColor("#2ecc71" if realize >= 0 else "#ff5c5c"))
+                    item.setForeground(QColor(tema_c["green"] if realize >= 0 else tema_c["red"]))
                 self.tbl_islemler.setItem(r, c, item)
 
         # 4. Not Listesi
